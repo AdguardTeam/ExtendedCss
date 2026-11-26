@@ -42,8 +42,9 @@ import { getLast } from '../common/utils/arrays';
 import { isActionPseudoMarker, throwActionError } from '../common/utils/action-arg';
 import {
     canOpenQuote,
-    containsXPathPseudoClass,
     isInsideXPathPseudoStack,
+    scanSelector,
+    shouldUseLegacyXPathRules,
 } from '../common/utils/selector-scanner';
 
 import {
@@ -902,8 +903,10 @@ const parseSelector = (
     }
 
     if (useLegacyXPathRules && context.quoteCharacter === DOUBLE_QUOTE) {
-        // a plain double quotation mark that never closes must stay invalid,
-        // even if the previous rules did not reject it
+        // The merged Extended CSS tokenizer rejects only a plain double
+        // quotation mark that never closes: its previous-handler scan tracked
+        // only `"`. An unterminated apostrophe literal keeps loading, so a
+        // leftover single quote is accepted here too.
         throw new Error(`Unbalanced brackets for extended pseudo-class: '${XPATH_PSEUDO_CLASS_MARKER}'`);
     }
 
@@ -929,7 +932,10 @@ export const parse = (selector: string): AnySelectorNodeInterface => {
     try {
         return parseSelector(selector, false);
     } catch (error: unknown) {
-        if (!containsXPathPseudoClass(selector)) {
+        // Use the same fallback decision as the selector scanner: retry only
+        // when the XPath 1.0 literal scan leaves a quoted string or a regexp
+        // literal open, not on every error.
+        if (!shouldUseLegacyXPathRules(selector, scanSelector(selector, {}))) {
             throw error;
         }
 

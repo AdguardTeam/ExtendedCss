@@ -140,6 +140,24 @@ export const containsXPathPseudoClass = (input: string): boolean => {
 };
 
 /**
+ * Checks whether the previous XPath escape rules should be used for a string.
+ *
+ * The XPath 1.0 literal rules are used first. The previous rules are needed
+ * only when the first scan leaves a quoted string or a regexp literal open,
+ * so malformed `:xpath()` arguments that loaded before keep loading.
+ * The parser and the selector scanner use this check, so both layers take
+ * the same decision for the same input.
+ *
+ * @param input Scanned string.
+ * @param isScanComplete True if the scan ended outside a quoted string and a regexp literal.
+ *
+ * @returns True if the scan should be repeated with the previous rules.
+ */
+export const shouldUseLegacyXPathRules = (input: string, isScanComplete: boolean): boolean => {
+    return !isScanComplete && containsXPathPseudoClass(input);
+};
+
+/**
  * Checks whether the scanner is inside an `:xpath()` argument.
  *
  * @param state Scanner state.
@@ -517,7 +535,7 @@ export const findStyleBlockStarts = (input: string): number[] => {
     };
 
     let indexes = collectStyleBlockStarts(false);
-    if (!isComplete && containsXPathPseudoClass(input)) {
+    if (shouldUseLegacyXPathRules(input, isComplete)) {
         // the XPath rules left a quoted string open, so the previous
         // scanner rules may find the style block, as they did before
         indexes = collectStyleBlockStarts(true);
@@ -565,7 +583,7 @@ export const findStyleBlockStart = (input: string): number => {
     };
 
     findFirstStyleBlockStart(false);
-    if (!isComplete && containsXPathPseudoClass(input)) {
+    if (shouldUseLegacyXPathRules(input, isComplete)) {
         // the XPath rules left a quoted string open, so the previous
         // scanner rules may find the style block, as they did before
         findFirstStyleBlockStart(true);

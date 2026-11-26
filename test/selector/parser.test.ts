@@ -633,6 +633,19 @@ describe('absolute extended selectors', () => {
                     { isAbsolute: true, name, value: '//div[@a=\\"x]' },
                 ],
             },
+            {
+                // The merged Extended CSS tokenizer keeps an unterminated
+                // apostrophe literal loading: its previous-handler scan ignored
+                // apostrophes, so the `)` closes the argument. The policy is
+                // intentionally quote-kind specific; a plain double quotation
+                // mark that never closes stays invalid (see the invalid selector
+                // table below).
+                actual: "div:xpath(//div[@a='x])",
+                expected: [
+                    { isRegular: true, value: 'div' },
+                    { isAbsolute: true, name, value: "//div[@a='x]" },
+                ],
+            },
         ];
         /* eslint-enable max-len */
         test.each(testsInputs)('%s', (input) => expectSingleSelectorAstWithAnyChildren(input));
@@ -3264,6 +3277,9 @@ describe('fail on invalid selector', () => {
                 error: 'Invalid pseudo-class arg at the end of selector',
             },
             {
+                // A plain double quotation mark that never closes stays invalid,
+                // unlike the unterminated apostrophe literal above: the merged
+                // tokenizer's previous-handler scan tracked only `"`.
                 selector: 'div:xpath(//div[@a="x])',
                 error: 'Unbalanced brackets for extended pseudo-class',
             },
