@@ -677,6 +677,83 @@ describe('stylesheet parser', () => {
                 },
             },
             {
+                // a quote of the other kind inside an :xpath() literal is plain text
+                actual: 'div:xpath(//div[@a="x\'y"]) { color: red }',
+                expected: {
+                    selector: 'div:xpath(//div[@a="x\'y"])',
+                    style: { color: 'red' },
+                },
+            },
+            {
+                // both quote kinds in one :xpath() argument
+                actual: 'div:xpath(//div[contains(text(),\'x\') and @a="y"]) { color: red }',
+                expected: {
+                    selector: 'div:xpath(//div[contains(text(),\'x\') and @a="y"])',
+                    style: { color: 'red' },
+                },
+            },
+            {
+                // a reverse solidus before the closing quote of a double-quoted
+                // :xpath() literal is a plain character
+                actual: 'div:xpath(//div[@a="C:\\"]) { color: red }',
+                expected: {
+                    selector: 'div:xpath(//div[@a="C:\\"])',
+                    style: { color: 'red' },
+                },
+            },
+            {
+                // an escaped opening quote is paired with the closing quote
+                actual: 'div:xpath(//div[@a=\\"x\\"]) { color: red }',
+                expected: {
+                    selector: 'div:xpath(//div[@a=\\"x\\"])',
+                    style: { color: 'red' },
+                },
+            },
+            {
+                // an escaped reverse solidus does not escape a parenthesis
+                actual: 'div:xpath(//a[contains(a\\\\)]) { color: red }',
+                expected: {
+                    selector: 'div:xpath(//a[contains(a\\\\)])',
+                    style: { color: 'red' },
+                },
+            },
+            {
+                // a single escaped parenthesis does not change the balance
+                actual: 'div:xpath(//a[contains(a\\))] { color: red }',
+                expected: {
+                    selector: 'div:xpath(//a[contains(a\\))]',
+                    style: { color: 'red' },
+                },
+            },
+            {
+                // a malformed argument which loaded before keeps loading:
+                // the escaped double quote is plain text for the previous rules
+                actual: 'div:xpath(//div[@a="x\\""]) { color: red }',
+                expected: {
+                    selector: 'div:xpath(//div[@a="x\\""])',
+                    style: { color: 'red' },
+                },
+            },
+            {
+                // a malformed argument which loaded before keeps loading:
+                // the escaped apostrophe is plain text for the previous rules
+                actual: 'div:xpath(//div[contains(text(),\\\')]) { color: red }',
+                expected: {
+                    selector: 'div:xpath(//div[contains(text(),\\\')])',
+                    style: { color: 'red' },
+                },
+            },
+            {
+                // a malformed argument which loaded before keeps loading:
+                // the escaped opening double quote never starts a literal
+                // for the previous rules
+                actual: 'div:xpath(//div[@a=\\"x]) { color: red }',
+                expected: {
+                    selector: 'div:xpath(//div[@a=\\"x])',
+                    style: { color: 'red' },
+                },
+            },
+            {
                 // a parenthesis inside a quoted :matches-css() value
                 actual: 'div:matches-css(content: "a)b") { color: red }',
                 expected: {

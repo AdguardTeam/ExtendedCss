@@ -792,6 +792,12 @@ describe('extended pseudo-classes', () => {
                 { actual: ':xpath(//div[contains(text(),"test-xpath-content")])', expected: 'div#inner' },
                 { actual: '*:xpath(//div[contains(text(),"test-xpath-content")])', expected: 'div#inner' },
                 {
+                    // a parenthesis inside a single-quoted :xpath() literal
+                    // should not end the argument
+                    actual: ":xpath(//div[contains(text(),'test-xpath-content')])",
+                    expected: 'div#inner',
+                },
+                {
                     // a parenthesis inside an :xpath() literal should not end the argument
                     actual: ':xpath(//div[contains(@class,"baseInner")][contains(")", ")")])',
                     expected: 'div#inner',

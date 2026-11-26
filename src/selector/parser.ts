@@ -40,7 +40,11 @@ import { TOKEN_TYPE, Token } from '../common/tokenizer';
 
 import { getLast } from '../common/utils/arrays';
 import { isActionPseudoMarker, throwActionError } from '../common/utils/action-arg';
-import { canOpenQuote, isInsideXPathPseudoStack } from '../common/utils/selector-scanner';
+import {
+    canOpenQuote,
+    containsXPathPseudoClass,
+    isInsideXPathPseudoStack,
+} from '../common/utils/selector-scanner';
 
 import {
     BRACKET,
@@ -139,14 +143,18 @@ const isEscapedToken = (tokens: Token[], index: number): boolean => {
 };
 
 /**
- * Parses selector into ast for following element selection.
+ * Parses selector into ast with the given escape rules.
  *
  * @param selector Selector to parse.
+ * @param useLegacyXPathRules Flag for the escape rules of the previous parser version.
  *
  * @returns Parsed ast.
  * @throws An error on invalid selector.
  */
-export const parse = (selector: string): AnySelectorNodeInterface => {
+const parseSelector = (
+    selector: string,
+    useLegacyXPathRules: boolean,
+): AnySelectorNodeInterface => {
     const tokens = tokenizeSelector(selector);
 
     const context: Context = {
@@ -205,7 +213,8 @@ export const parse = (selector: string): AnySelectorNodeInterface => {
         // quotes in plain text, e.g. ':contains(Don't)', should not open a string;
         // inside `:xpath()` a quoted string may start anywhere and backslashes
         // are not escape characters
-        const isInsideXPath = isInsideXPathPseudoStack(context.extendedPseudoNamesStack);
+        const isInsideXPath = !useLegacyXPathRules
+            && isInsideXPathPseudoStack(context.extendedPseudoNamesStack);
         if ((tokenValue === SINGLE_QUOTE || tokenValue === DOUBLE_QUOTE)
             && !context.isRegexpOpen
             && (isInsideXPath || !isEscapedToken(tokens, i))) {
@@ -679,7 +688,9 @@ export const parse = (selector: string): AnySelectorNodeInterface => {
                     case BRACKET.PARENTHESES.LEFT:
                         // inside a quoted absolute pseudo-class argument parentheses
                         // are plain text, so they should not affect the bracket stack
-                        if (isInsideQuotedAbsolutePseudoArg(context) && isAbsolutePseudoClassNode(bufferNode)) {
+                        if (!useLegacyXPathRules
+                            && isInsideQuotedAbsolutePseudoArg(context)
+                            && isAbsolutePseudoClassNode(bufferNode)) {
                             updateBufferNode(context, tokenValue);
                             break;
                         }
@@ -726,7 +737,9 @@ export const parse = (selector: string): AnySelectorNodeInterface => {
                     case BRACKET.PARENTHESES.RIGHT:
                         // inside a quoted absolute pseudo-class argument parentheses
                         // are plain text, so they should not affect the bracket stack
-                        if (isInsideQuotedAbsolutePseudoArg(context) && isAbsolutePseudoClassNode(bufferNode)) {
+                        if (!useLegacyXPathRules
+                            && isInsideQuotedAbsolutePseudoArg(context)
+                            && isAbsolutePseudoClassNode(bufferNode)) {
                             updateBufferNode(context, tokenValue);
                             break;
                         }
@@ -888,7 +901,44 @@ export const parse = (selector: string): AnySelectorNodeInterface => {
         throw new Error(`Unbalanced attribute brackets in selector: '${selector}'`);
     }
 
+    if (useLegacyXPathRules && context.quoteCharacter === DOUBLE_QUOTE) {
+        // a plain double quotation mark that never closes must stay invalid,
+        // even if the previous rules did not reject it
+        throw new Error(`Unbalanced brackets for extended pseudo-class: '${XPATH_PSEUDO_CLASS_MARKER}'`);
+    }
+
     return context.shouldOptimize
         ? optimizeAst(context.ast)
         : context.ast;
+};
+
+/**
+ * Parses selector into ast for following element selection.
+ *
+ * The XPath 1.0 literal rules are tried first. If they leave a quoted string
+ * unclosed, the selector is parsed again with the previous escape rules,
+ * so malformed `:xpath()` arguments which loaded before keep loading,
+ * like in the Extended CSS tokenizer.
+ *
+ * @param selector Selector to parse.
+ *
+ * @returns Parsed ast.
+ * @throws An error on invalid selector.
+ */
+export const parse = (selector: string): AnySelectorNodeInterface => {
+    try {
+        return parseSelector(selector, false);
+    } catch (error: unknown) {
+        if (!containsXPathPseudoClass(selector)) {
+            throw error;
+        }
+
+        try {
+            return parseSelector(selector, true);
+        } catch {
+            // the previous rules do not accept the selector either,
+            // so report the error of the XPath 1.0 literal rules
+            throw error;
+        }
+    }
 };

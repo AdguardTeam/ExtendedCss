@@ -555,6 +555,84 @@ describe('absolute extended selectors', () => {
                     { isAbsolute: true, name, value: "//div[@a='\\']" },
                 ],
             },
+            {
+                // a quote of the other kind inside an :xpath() literal is plain text
+                actual: 'div:xpath(//div[@a="x\'y"])',
+                expected: [
+                    { isRegular: true, value: 'div' },
+                    { isAbsolute: true, name, value: '//div[@a="x\'y"]' },
+                ],
+            },
+            {
+                // both quote kinds in one :xpath() argument
+                actual: 'div:xpath(//div[contains(text(),\'x\') and @a="y"])',
+                expected: [
+                    { isRegular: true, value: 'div' },
+                    { isAbsolute: true, name, value: '//div[contains(text(),\'x\') and @a="y"]' },
+                ],
+            },
+            {
+                // a reverse solidus before the closing quote of a double-quoted
+                // :xpath() literal is a plain character
+                actual: 'div:xpath(//div[@a="C:\\"])',
+                expected: [
+                    { isRegular: true, value: 'div' },
+                    { isAbsolute: true, name, value: '//div[@a="C:\\"]' },
+                ],
+            },
+            {
+                // an escaped opening quote is paired with the closing quote
+                actual: 'div:xpath(//div[@a=\\"x\\"])',
+                expected: [
+                    { isRegular: true, value: 'div' },
+                    { isAbsolute: true, name, value: '//div[@a=\\"x\\"]' },
+                ],
+            },
+            {
+                // an escaped reverse solidus does not escape a parenthesis
+                actual: 'div:xpath(//a[contains(a\\\\)])',
+                expected: [
+                    { isRegular: true, value: 'div' },
+                    { isAbsolute: true, name, value: '//a[contains(a\\\\)]' },
+                ],
+            },
+            {
+                // a single escaped parenthesis does not change the balance
+                actual: 'div:xpath(//a[contains(a\\))]',
+                expected: [
+                    { isRegular: true, value: 'div' },
+                    { isAbsolute: true, name, value: '//a[contains(a\\)]' },
+                ],
+            },
+            {
+                // a malformed argument which loaded before keeps loading:
+                // the escaped double quote is plain text for the previous rules,
+                // so the next quote closes the literal
+                actual: 'div:xpath(//div[@a="x\\""])',
+                expected: [
+                    { isRegular: true, value: 'div' },
+                    { isAbsolute: true, name, value: '//div[@a="x\\""]' },
+                ],
+            },
+            {
+                // a malformed argument which loaded before keeps loading:
+                // the escaped apostrophe is plain text for the previous rules
+                actual: 'div:xpath(//div[contains(text(),\\\')])',
+                expected: [
+                    { isRegular: true, value: 'div' },
+                    { isAbsolute: true, name, value: '//div[contains(text(),\\\')]' },
+                ],
+            },
+            {
+                // a malformed argument which loaded before keeps loading:
+                // the escaped opening double quote never starts a literal
+                // for the previous rules
+                actual: 'div:xpath(//div[@a=\\"x])',
+                expected: [
+                    { isRegular: true, value: 'div' },
+                    { isAbsolute: true, name, value: '//div[@a=\\"x]' },
+                ],
+            },
         ];
         /* eslint-enable max-len */
         test.each(testsInputs)('%s', (input) => expectSingleSelectorAstWithAnyChildren(input));
@@ -3184,6 +3262,10 @@ describe('fail on invalid selector', () => {
             {
                 selector: 'div:has(:',
                 error: 'Invalid pseudo-class arg at the end of selector',
+            },
+            {
+                selector: 'div:xpath(//div[@a="x])',
+                error: 'Unbalanced brackets for extended pseudo-class',
             },
         ];
         test.each(toThrowInputs)('$selector', (input) => expectToThrowInput(input));

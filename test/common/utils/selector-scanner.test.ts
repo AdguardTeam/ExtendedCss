@@ -46,6 +46,22 @@ describe('selector-scanner', () => {
             expect(findStyleBlockStarts(input)).toEqual([input.lastIndexOf('{')]);
         });
 
+        it('finds the style block when the XPath rules leave a malformed literal open', () => {
+            const inputs = [
+                ':xpath(//div[@a="x\\""]) { color: red }',
+                "div:xpath(//div[contains(text(),\\')]) { color: red }",
+                'div:xpath(//div[@a=\\"x]) { color: red }',
+            ];
+            inputs.forEach((input) => {
+                expect(findStyleBlockStarts(input)).toEqual([input.lastIndexOf('{')]);
+            });
+        });
+
+        it('skips braces when a plain double quote never closes', () => {
+            const input = 'div:xpath(//div[@a="x]) { color: red }';
+            expect(findStyleBlockStarts(input)).toEqual([]);
+        });
+
         it('treats a quote after an escaped backslash as a closing quote', () => {
             const input = 'div[data-x="a\\\\"] { color: red }';
             expect(findStyleBlockStarts(input)).toEqual([input.lastIndexOf('{')]);
@@ -105,6 +121,22 @@ describe('selector-scanner', () => {
         it('skips braces after a backslash inside a quoted :xpath() literal', () => {
             const input = ":xpath(//div[@a='\\']) { color: red }";
             expect(findStyleBlockStart(input)).toBe(input.lastIndexOf('{'));
+        });
+
+        it('finds the style block when the XPath rules leave a malformed literal open', () => {
+            const inputs = [
+                ':xpath(//div[@a="x\\""]) { color: red }',
+                "div:xpath(//div[contains(text(),\\')]) { color: red }",
+                'div:xpath(//div[@a=\\"x]) { color: red }',
+            ];
+            inputs.forEach((input) => {
+                expect(findStyleBlockStart(input)).toBe(input.lastIndexOf('{'));
+            });
+        });
+
+        it('returns -1 when a plain double quote never closes', () => {
+            const input = 'div:xpath(//div[@a="x]) { color: red }';
+            expect(findStyleBlockStart(input)).toBe(-1);
         });
 
         it('skips braces inside quoted :matches-css() values', () => {

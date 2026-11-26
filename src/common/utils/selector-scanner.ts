@@ -54,6 +54,12 @@ type SelectorScannerState = {
      * Pseudo-class name waiting for its opening parenthesis.
      */
     pendingPseudo: string | undefined;
+
+    /**
+     * Flag for the escape rules of the previous scanner version,
+     * needed to keep malformed `:xpath()` arguments loading.
+     */
+    useLegacyXPathRules: boolean;
 };
 
 /**
@@ -80,9 +86,11 @@ export type SelectorScanHandlers = {
 /**
  * Creates initial state of the selector scanner.
  *
+ * @param useLegacyXPathRules Flag for the escape rules of the previous scanner version.
+ *
  * @returns Initial scanner state.
  */
-const createSelectorScannerState = (): SelectorScannerState => {
+const createSelectorScannerState = (useLegacyXPathRules = false): SelectorScannerState => {
     return {
         pseudoStack: [],
         quote: undefined,
@@ -91,6 +99,7 @@ const createSelectorScannerState = (): SelectorScannerState => {
         prevChar: undefined,
         prevNonWhitespaceChar: undefined,
         pendingPseudo: undefined,
+        useLegacyXPathRules,
     };
 };
 
@@ -119,6 +128,18 @@ export const isInsideXPathPseudoStack = (pseudoStack: readonly string[]): boolea
 };
 
 /**
+ * Checks whether a string contains an `:xpath(` pseudo-class marker.
+ *
+ * @param input Scanned string.
+ *
+ * @returns True if the string contains the marker.
+ */
+export const containsXPathPseudoClass = (input: string): boolean => {
+    const marker = `${COLON}${XPATH_PSEUDO_CLASS_MARKER}${BRACKET.PARENTHESES.LEFT}`;
+    return input.toLowerCase().includes(marker);
+};
+
+/**
  * Checks whether the scanner is inside an `:xpath()` argument.
  *
  * @param state Scanner state.
@@ -127,6 +148,21 @@ export const isInsideXPathPseudoStack = (pseudoStack: readonly string[]): boolea
  */
 const isInsideXPathArg = (state: SelectorScannerState): boolean => {
     return isInsideXPathPseudoStack(state.pseudoStack);
+};
+
+/**
+ * Checks whether a backslash escapes the next character in the current scanner state.
+ *
+ * Outside `:xpath()` a backslash always escapes the next character. Inside
+ * `:xpath()` it is a plain character, except in the fallback mode which keeps
+ * malformed arguments of the previous scanner version loading.
+ *
+ * @param state Scanner state.
+ *
+ * @returns True if a backslash escapes the next character.
+ */
+const canEscape = (state: SelectorScannerState): boolean => {
+    return state.useLegacyXPathRules || !isInsideXPathArg(state);
 };
 
 /**
@@ -259,8 +295,9 @@ const updateSelectorScannerState = (
         return index;
     }
     if (state.quote) {
-        // inside `:xpath()` a backslash is a plain character, not an escape
-        if (char === BACKSLASH && !isInsideXPathArg(state)) {
+        // inside `:xpath()` a backslash is a plain character, not an escape,
+        // unless the previous scanner rules were requested for a fallback
+        if (char === BACKSLASH && canEscape(state)) {
             setPrevChar(state, char);
             return index + 1;
         }
@@ -270,7 +307,7 @@ const updateSelectorScannerState = (
         setPrevChar(state, char);
         return index;
     }
-    if (char === BACKSLASH && !isInsideXPathArg(state)) {
+    if (char === BACKSLASH && canEscape(state)) {
         setPrevChar(state, char);
         return index + 1;
     }
@@ -321,9 +358,17 @@ const updateSelectorScannerState = (
  *
  * @param input Scanned string.
  * @param handlers Handlers for found marks.
+ * @param useLegacyXPathRules Flag for the escape rules of the previous scanner version.
+ *
+ * @returns True if the scan ended outside a quoted string and a regexp literal,
+ * false if one of them is still open.
  */
-export const scanSelector = (input: string, handlers: SelectorScanHandlers): void => {
-    const state = createSelectorScannerState();
+export const scanSelector = (
+    input: string,
+    handlers: SelectorScanHandlers,
+    useLegacyXPathRules = false,
+): boolean => {
+    const state = createSelectorScannerState(useLegacyXPathRules);
 
     for (let i = 0; i < input.length; i += 1) {
         i = updateSelectorScannerState(input, i, state);
@@ -346,6 +391,8 @@ export const scanSelector = (input: string, handlers: SelectorScanHandlers): voi
             }
         }
     }
+
+    return state.quote === undefined && !state.inRegexp;
 };
 
 /**
@@ -441,13 +488,12 @@ const isSimplePrefix = (input: string, endIndex: number): boolean => {
  * @returns Array of left curly bracket indexes.
  */
 export const findStyleBlockStarts = (input: string): number[] => {
-    const indexes: number[] = [];
-
     if (!input.includes(BRACKET.CURLY.LEFT)) {
-        return indexes;
+        return [];
     }
 
     if (isSimplePrefix(input, input.length)) {
+        const indexes: number[] = [];
         let index = input.indexOf(BRACKET.CURLY.LEFT);
         while (index !== -1) {
             indexes.push(index);
@@ -456,14 +502,26 @@ export const findStyleBlockStarts = (input: string): number[] => {
         return indexes;
     }
 
-    scanSelector(input, {
-        onTopLevelColon: (index) => {
-            return findActionArgumentEnd(input, index);
-        },
-        onStyleBlockStart: (index) => {
-            indexes.push(index);
-        },
-    });
+    let isComplete = true;
+    const collectStyleBlockStarts = (useLegacyXPathRules: boolean): number[] => {
+        const indexes: number[] = [];
+        isComplete = scanSelector(input, {
+            onTopLevelColon: (index) => {
+                return findActionArgumentEnd(input, index);
+            },
+            onStyleBlockStart: (index) => {
+                indexes.push(index);
+            },
+        }, useLegacyXPathRules);
+        return indexes;
+    };
+
+    let indexes = collectStyleBlockStarts(false);
+    if (!isComplete && containsXPathPseudoClass(input)) {
+        // the XPath rules left a quoted string open, so the previous
+        // scanner rules may find the style block, as they did before
+        indexes = collectStyleBlockStarts(true);
+    }
 
     return indexes;
 };
@@ -492,15 +550,26 @@ export const findStyleBlockStart = (input: string): number => {
     }
 
     let foundIndex = -1;
-    scanSelector(input, {
-        onTopLevelColon: (index) => {
-            return findActionArgumentEnd(input, index);
-        },
-        onStyleBlockStart: (index) => {
-            foundIndex = index;
-        },
-        stopAfterFirstStyleBlockStart: true,
-    });
+    let isComplete = true;
+    const findFirstStyleBlockStart = (useLegacyXPathRules: boolean): void => {
+        foundIndex = -1;
+        isComplete = scanSelector(input, {
+            onTopLevelColon: (index) => {
+                return findActionArgumentEnd(input, index);
+            },
+            onStyleBlockStart: (index) => {
+                foundIndex = index;
+            },
+            stopAfterFirstStyleBlockStart: true,
+        }, useLegacyXPathRules);
+    };
+
+    findFirstStyleBlockStart(false);
+    if (!isComplete && containsXPathPseudoClass(input)) {
+        // the XPath rules left a quoted string open, so the previous
+        // scanner rules may find the style block, as they did before
+        findFirstStyleBlockStart(true);
+    }
 
     return foundIndex;
 };
