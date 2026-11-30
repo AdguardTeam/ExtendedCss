@@ -280,7 +280,14 @@ Raw CSS string
 - **Error handling**: Parsers throw on invalid input with
   descriptive error messages using prefixed constants from
   `src/common/constants.ts`. Errors are not caught within the
-  parsing pipeline — they propagate to the caller.
+  parsing pipeline — they propagate to the caller. One
+  compatibility exception exists in the selector parser: `parse()`
+  retries once with the previous escape rules only when the
+  scanned selector contains `:xpath()` and the scan ends inside a
+  quoted string or regexp literal. It rethrows the original error
+  if the retry fails. It can then return an AST for a malformed
+  `:xpath()` argument: an unterminated apostrophe literal loads,
+  while an unterminated double quotation mark stays invalid.
 - **Naming conventions**: Files use kebab-case. Types and classes
   use PascalCase. Functions and variables use camelCase.
   Constants use UPPER_SNAKE_CASE.

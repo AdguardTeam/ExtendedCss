@@ -1123,6 +1123,16 @@ describe('old syntax', () => {
                 { isAbsolute: true, name: 'contains', value: '/^[^\\"\\\'"]{30}quickly/' },
             ],
         },
+        {
+            // The fallback decision must use the converted selector:
+            // `[-ext-xpath="..."]` becomes `:xpath(...)` only inside
+            // `tokenizeSelector()`.
+            actual: '[-ext-xpath="//div[@a=\'x]"]',
+            expected: [
+                { isRegular: true, value: 'body' },
+                { isAbsolute: true, name: 'xpath', value: "//div[@a='x]" },
+            ],
+        },
     ];
     test.each(testsInputs)('%s', (input) => expectSingleSelectorAstWithAnyChildren(input));
 

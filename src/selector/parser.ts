@@ -1,4 +1,5 @@
 import { tokenizeSelector } from './tokenizer';
+import { convert } from './converter';
 import { NODE, AnySelectorNodeInterface } from './nodes';
 
 import { Context } from './utils/parser-types';
@@ -932,10 +933,21 @@ export const parse = (selector: string): AnySelectorNodeInterface => {
     try {
         return parseSelector(selector, false);
     } catch (error: unknown) {
+        // The fallback decision must use the converted selector, because
+        // `parseSelector()` converts the old `[-ext-xpath="..."]` syntax
+        // inside `tokenizeSelector()`.
+        let convertedSelector: string;
+        try {
+            convertedSelector = convert(selector);
+        } catch {
+            // the selector cannot be normalized, so the original error stands
+            throw error;
+        }
+
         // Use the same fallback decision as the selector scanner: retry only
         // when the XPath 1.0 literal scan leaves a quoted string or a regexp
         // literal open, not on every error.
-        if (!shouldUseLegacyXPathRules(selector, scanSelector(selector, {}))) {
+        if (!shouldUseLegacyXPathRules(convertedSelector, scanSelector(convertedSelector, {}))) {
             throw error;
         }
 

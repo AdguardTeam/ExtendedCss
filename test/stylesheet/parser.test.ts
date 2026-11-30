@@ -155,6 +155,15 @@ describe('stylesheet parser', () => {
                     },
                 },
                 {
+                    // The fallback decision uses the converted selector, so
+                    // the old `[-ext-xpath="..."]` syntax keeps loading.
+                    actual: '[-ext-xpath="//div[@a=\'x]"] { color: red }',
+                    expected: {
+                        selector: '[-ext-xpath="//div[@a=\'x]"]',
+                        style: { color: 'red' },
+                    },
+                },
+                {
                     // eslint-disable-next-line max-len
                     actual: 'a[href][data-item^=\'{"sources":[\'][data-item*=\'Video Ad\'] { display: none !important; }',
                     expected: {
@@ -311,6 +320,21 @@ describe('stylesheet parser', () => {
                     {
                         selector: 'div.wrapper>div[-ext-contains="some word"]',
                         style: { background: 'none!important' },
+                    },
+                ],
+            },
+            {
+                // the malformed legacy rule must not drop the rest of the
+                // stylesheet
+                actual: '[-ext-xpath="//div[@a=\'x]"]{color:red} p { color: blue }',
+                expected: [
+                    {
+                        selector: '[-ext-xpath="//div[@a=\'x]"]',
+                        style: { color: 'red' },
+                    },
+                    {
+                        selector: 'p',
+                        style: { color: 'blue' },
                     },
                 ],
             },
