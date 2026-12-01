@@ -77,7 +77,7 @@ export type SelectorScanResult = {
  */
 type XPathArgumentScanResult = {
     /**
-     * Index of the closing parenthesis, or the input length if it is missing.
+     * Index of the closing parenthesis, or -1 if it is not found.
      */
     endIndex: number;
 
@@ -151,20 +151,28 @@ export const isInsideXPathPseudoStack = (pseudoStack: readonly string[]): boolea
 };
 
 /**
- * Finds the closing parenthesis of an `:xpath()` argument with the XPath 1.0
- * literal rules.
+ * Finds the closing parenthesis of an `:xpath()` argument.
  *
  * XPath 1.0 literals have no escape sequences: only the matching quotation
  * mark closes a literal. A reverse solidus is a plain character inside
  * `:xpath()`, so it does not escape a quotation mark or a parenthesis.
  *
+ * The previous rules tracked both quote kinds and tested a single preceding
+ * character for an escape. Malformed arguments which loaded before keep
+ * loading with them, e.g. `:xpath(//div[@a="x\""])`.
+ *
  * @param input Scanned string.
  * @param argumentStart Index of the first argument character.
+ * @param useLegacyRules True to apply the previous escape rules.
  *
  * @returns Index of the closing parenthesis, or -1 if the scan ends inside a
  * literal or at the end of the input.
  */
-const findXPathArgumentEndByXPathRules = (input: string, argumentStart: number): number => {
+const findXPathArgumentEndByRules = (
+    input: string,
+    argumentStart: number,
+    useLegacyRules: boolean,
+): number => {
     let balance = 1;
     let quote: QuoteMark | undefined;
 
@@ -172,9 +180,18 @@ const findXPathArgumentEndByXPathRules = (input: string, argumentStart: number):
         const char = input[index] as string;
 
         if (quote !== undefined) {
+            if (useLegacyRules && char === BACKSLASH) {
+                index += 1;
+                continue;
+            }
             if (char === quote) {
                 quote = undefined;
             }
+            continue;
+        }
+
+        if (useLegacyRules && char === BACKSLASH) {
+            index += 1;
             continue;
         }
 
@@ -197,61 +214,6 @@ const findXPathArgumentEndByXPathRules = (input: string, argumentStart: number):
 };
 
 /**
- * Finds the closing parenthesis of an `:xpath()` argument with the rules of
- * the previous scanner version.
- *
- * The previous rules tracked both quote kinds and tested a single preceding
- * character for an escape. Malformed arguments which loaded before keep
- * loading, e.g. `:xpath(//div[@a="x\""])`.
- *
- * @param input Scanned string.
- * @param argumentStart Index of the first argument character.
- *
- * @returns Index of the closing parenthesis, or the input length if it is
- * missing.
- */
-const findXPathArgumentEndByPreviousRules = (input: string, argumentStart: number): number => {
-    let balance = 1;
-    let quote: QuoteMark | undefined;
-
-    for (let index = argumentStart; index < input.length; index += 1) {
-        const char = input[index] as string;
-
-        if (quote !== undefined) {
-            if (char === BACKSLASH) {
-                index += 1;
-                continue;
-            }
-            if (char === quote) {
-                quote = undefined;
-            }
-            continue;
-        }
-
-        if (char === BACKSLASH) {
-            index += 1;
-            continue;
-        }
-
-        if (char === SINGLE_QUOTE || char === DOUBLE_QUOTE) {
-            quote = char;
-            continue;
-        }
-
-        if (char === BRACKET.PARENTHESES.LEFT) {
-            balance += 1;
-        } else if (char === BRACKET.PARENTHESES.RIGHT) {
-            balance -= 1;
-            if (balance === 0) {
-                return index;
-            }
-        }
-    }
-
-    return input.length;
-};
-
-/**
  * Finds the end of an `:xpath()` argument.
  *
  * The XPath 1.0 literal rules are used first. The previous rules are used when
@@ -264,13 +226,15 @@ const findXPathArgumentEndByPreviousRules = (input: string, argumentStart: numbe
  * @param input Scanned string.
  * @param argumentStart Index of the first argument character.
  *
- * @returns The argument end and the rules used for the scan.
+ * @returns The argument end and the rules used for the scan. The end is -1
+ * when neither rule set finds a closing parenthesis.
  */
 const findXPathArgumentEnd = (input: string, argumentStart: number): XPathArgumentScanResult => {
-    const previousEnd = findXPathArgumentEndByPreviousRules(input, argumentStart);
-    const xpathEnd = findXPathArgumentEndByXPathRules(input, argumentStart);
+    const previousEnd = findXPathArgumentEndByRules(input, argumentStart, true);
+    const xpathEnd = findXPathArgumentEndByRules(input, argumentStart, false);
 
-    if (xpathEnd === -1 || previousEnd < xpathEnd) {
+    if (xpathEnd === -1
+        || (previousEnd !== -1 && previousEnd < xpathEnd)) {
         return { endIndex: previousEnd, usedLegacyRules: true };
     }
 
@@ -444,12 +408,14 @@ const updateSelectorScannerState = (
         if (state.pendingPseudo === XPATH_PSEUDO_CLASS_MARKER) {
             const { endIndex, usedLegacyRules } = findXPathArgumentEnd(input, index + 1);
             state.usedLegacyXPathRules = state.usedLegacyXPathRules || usedLegacyRules;
-            state.pendingPseudo = undefined;
-            setPrevChar(
-                state,
-                endIndex < input.length ? input[endIndex] : input[input.length - 1],
-            );
-            return endIndex;
+            if (endIndex !== -1) {
+                state.pendingPseudo = undefined;
+                setPrevChar(state, input[endIndex]);
+                return endIndex;
+            }
+            // neither rule set finds the argument end, e.g. a malformed
+            // literal in the last rule, so scan the rest normally to keep a
+            // following rule from being lost
         }
         state.pseudoStack.push(state.pendingPseudo ?? '');
         state.pendingPseudo = undefined;

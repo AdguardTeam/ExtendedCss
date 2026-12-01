@@ -379,6 +379,21 @@ describe('stylesheet parser', () => {
                 ],
             },
             {
+                // an unterminated :xpath() argument must not drop the rest
+                // of the stylesheet
+                actual: 'div:xpath(//div[contains(text(),"a)b")] { color: red }\np { color: blue }',
+                expected: [
+                    {
+                        selector: 'div:xpath(//div[contains(text(),"a)b")]',
+                        style: { color: 'red' },
+                    },
+                    {
+                        selector: 'p',
+                        style: { color: 'blue' },
+                    },
+                ],
+            },
+            {
                 /* eslint-disable max-len */
                 actual: ':contains(/[\\w]{9,}/){display:none!important;visibility:hidden!important}\
                     :matches-css(    background-image: /^url\\((.)[a-z]{4}:[a-z]{2}\\1nk\\)$/    ) + [-ext-matches-css-before=\'content:  /^[A-Z][a-z]{2}\\s/  \'][-ext-has=\'+:matches-css-after( content  :   /(\\d+\\s)*me/  ):contains(/^(?![\\s\\S])/)\'] {\
