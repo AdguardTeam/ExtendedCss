@@ -281,13 +281,17 @@ Raw CSS string
   descriptive error messages using prefixed constants from
   `src/common/constants.ts`. Errors are not caught within the
   parsing pipeline — they propagate to the caller. One
-  compatibility exception exists in the selector parser: `parse()`
-  retries once with the previous escape rules only when the
-  scanned selector contains `:xpath()` and the scan ends inside a
-  quoted string or regexp literal. It rethrows the original error
-  if the retry fails. It can then return an AST for a malformed
-  `:xpath()` argument: an unterminated apostrophe literal loads,
-  while an unterminated double quotation mark stays invalid.
+  compatibility exception exists for `:xpath()` arguments. The
+  selector scanner finds each argument end with the XPath 1.0
+  literal rules. When these rules fail or find a later end than
+  the previous rules, the scanner uses the previous rules and
+  marks the argument. `parse()` retries once with the previous
+  parser rules when any argument needs them, and rethrows the
+  original error if the retry fails. The deprecated
+  `[-ext-xpath="..."]` syntax is exempt from the quote-kind
+  policy, so a converted unterminated double quotation mark still
+  loads. A new-syntax unterminated double quotation mark stays
+  invalid, while an unterminated apostrophe literal loads.
 - **Naming conventions**: Files use kebab-case. Types and classes
   use PascalCase. Functions and variables use camelCase.
   Constants use UPPER_SNAKE_CASE.
