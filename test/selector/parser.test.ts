@@ -374,7 +374,8 @@ describe('absolute extended selectors', () => {
                 ],
             },
             {
-                // a parenthesis inside a quoted value should not end the argument
+                // a parenthesis inside a quoted value that closes later
+                // should not end the argument
                 actual: 'div:matches-css(content: "a)b")',
                 expected: [
                     { isRegular: true, value: 'div' },
@@ -1124,13 +1125,23 @@ describe('old syntax', () => {
             ],
         },
         {
-            // The fallback decision must use the converted selector:
-            // `[-ext-xpath="..."]` becomes `:xpath(...)` only inside
-            // `tokenizeSelector()`.
+            // The fallback decision uses the converted selector:
+            // `[-ext-xpath="..."]` becomes `:xpath(...)` before the selector
+            // is parsed.
             actual: '[-ext-xpath="//div[@a=\'x]"]',
             expected: [
                 { isRegular: true, value: 'body' },
                 { isAbsolute: true, name: 'xpath', value: "//div[@a='x]" },
+            ],
+        },
+        {
+            // The converter unescapes quotation marks, so the converted
+            // selector may contain a plain double quote that never closes.
+            // The deprecated old syntax keeps loading.
+            actual: '[-ext-xpath="//div[@a=\\"x]"]',
+            expected: [
+                { isRegular: true, value: 'body' },
+                { isAbsolute: true, name: 'xpath', value: '//div[@a="x]' },
             ],
         },
     ];
@@ -3202,6 +3213,22 @@ describe('fail on white space which is before or after extended pseudo-class nam
             '+js(set-constant, Object.prototype.getHoneypot, null)',
         ];
         test.each(invalidSelectors)('%s', (selector) => expectToThrowInput({ selector, error }));
+    });
+});
+
+describe('backward compatibility of quoted arguments', () => {
+    // These selectors parse on master. Quoted parentheses and slashes must not
+    // change the argument boundary for pseudo-classes other than `:xpath()`.
+    const selectors = [
+        'div:matches-css(content: \')',
+        'a:contains((Sponsored) Label: \'Try)',
+        'div:matches-css(content: "a)b / c")',
+        'div:matches-css(background-image: url("/a"), url(*/b*))',
+        'div:matches-css(content: "a)b)',
+        'div:matches-attr(")',
+    ];
+    test.each(selectors)('%s', (selector) => {
+        expect(() => parse(selector)).not.toThrow();
     });
 });
 

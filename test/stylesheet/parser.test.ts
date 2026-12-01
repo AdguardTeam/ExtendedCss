@@ -164,6 +164,16 @@ describe('stylesheet parser', () => {
                     },
                 },
                 {
+                    // The converter unescapes quotation marks, so the
+                    // converted selector may contain a plain double quote
+                    // that never closes. The old syntax keeps loading.
+                    actual: 'div[-ext-xpath="//div[@a=\\"x]"] { color: red }',
+                    expected: {
+                        selector: 'div[-ext-xpath="//div[@a=\\"x]"]',
+                        style: { color: 'red' },
+                    },
+                },
+                {
                     // eslint-disable-next-line max-len
                     actual: 'a[href][data-item^=\'{"sources":[\'][data-item*=\'Video Ad\'] { display: none !important; }',
                     expected: {
@@ -335,6 +345,36 @@ describe('stylesheet parser', () => {
                     {
                         selector: 'p',
                         style: { color: 'blue' },
+                    },
+                ],
+            },
+            {
+                // the converted escaped quote must not drop the rest of the
+                // stylesheet
+                actual: 'div[-ext-xpath="//div[@a=\\"x]"] { color: red } p { color: blue }',
+                expected: [
+                    {
+                        selector: 'div[-ext-xpath="//div[@a=\\"x]"]',
+                        style: { color: 'red' },
+                    },
+                    {
+                        selector: 'p',
+                        style: { color: 'blue' },
+                    },
+                ],
+            },
+            {
+                // a malformed :xpath() literal must not hide the next rule
+                actual: 'div:xpath(//div[@a="x\\""]) { color: red }\n'
+                    + '.second:contains(He said "hello) { display: none }',
+                expected: [
+                    {
+                        selector: 'div:xpath(//div[@a="x\\""])',
+                        style: { color: 'red' },
+                    },
+                    {
+                        selector: '.second:contains(He said "hello)',
+                        style: { display: 'none' },
                     },
                 ],
             },

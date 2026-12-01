@@ -10,6 +10,13 @@ import {
 } from '../../../src/common/utils/selector-scanner';
 
 describe('selector-scanner', () => {
+    // a brace inside a malformed `:xpath()` literal must not start a style block
+    const malformedXPathInputs = [
+        ':xpath(//div[@a="x{\\""]) { color: red }',
+        "div:xpath(//div[contains(text(),\\'{)]) { color: red }",
+        'div:xpath(//div[@a=\\"x{]) { color: red }',
+    ];
+
     describe('findStyleBlockStarts', () => {
         it('finds style block starts in a plain selector', () => {
             const input = 'div { color: red; }';
@@ -46,15 +53,20 @@ describe('selector-scanner', () => {
             expect(findStyleBlockStarts(input)).toEqual([input.lastIndexOf('{')]);
         });
 
-        it('finds the style block when the XPath rules leave a malformed literal open', () => {
-            const inputs = [
-                ':xpath(//div[@a="x\\""]) { color: red }',
-                "div:xpath(//div[contains(text(),\\')]) { color: red }",
-                'div:xpath(//div[@a=\\"x]) { color: red }',
-            ];
-            inputs.forEach((input) => {
+        it.each(malformedXPathInputs)(
+            'finds the style block when the XPath rules leave a malformed literal open: %s',
+            (input) => {
                 expect(findStyleBlockStarts(input)).toEqual([input.lastIndexOf('{')]);
-            });
+            },
+        );
+
+        it('does not let a malformed :xpath() literal hide the next rule', () => {
+            const input = 'div:xpath(//div[@a="x\\""]) { color: red }\n'
+                + '.second:contains(He said "hello) { display: none }';
+            expect(findStyleBlockStarts(input)).toEqual([
+                input.indexOf('{'),
+                input.lastIndexOf('{'),
+            ]);
         });
 
         it('skips braces when a plain double quote never closes', () => {
@@ -123,15 +135,17 @@ describe('selector-scanner', () => {
             expect(findStyleBlockStart(input)).toBe(input.lastIndexOf('{'));
         });
 
-        it('finds the style block when the XPath rules leave a malformed literal open', () => {
-            const inputs = [
-                ':xpath(//div[@a="x\\""]) { color: red }',
-                "div:xpath(//div[contains(text(),\\')]) { color: red }",
-                'div:xpath(//div[@a=\\"x]) { color: red }',
-            ];
-            inputs.forEach((input) => {
+        it.each(malformedXPathInputs)(
+            'finds the style block when the XPath rules leave a malformed literal open: %s',
+            (input) => {
                 expect(findStyleBlockStart(input)).toBe(input.lastIndexOf('{'));
-            });
+            },
+        );
+
+        it('does not let a malformed :xpath() literal hide the next rule', () => {
+            const input = 'div:xpath(//div[@a="x\\""]) { color: red }\n'
+                + '.second:contains(He said "hello) { display: none }';
+            expect(findStyleBlockStart(input)).toBe(input.indexOf('{'));
         });
 
         it('returns -1 when a plain double quote never closes', () => {

@@ -45,7 +45,6 @@ import {
     canOpenQuote,
     isInsideXPathPseudoStack,
     scanSelector,
-    shouldUseLegacyXPathRules,
 } from '../common/utils/selector-scanner';
 
 import {
@@ -91,6 +90,15 @@ const XPATH_PSEUDO_SELECTING_ROOT = 'body';
 const NO_WHITESPACE_ERROR_PREFIX = 'No white space is allowed before or after extended pseudo-class name in selector';
 
 /**
+ * Regexp matching the deprecated `[-ext-xpath="..."]` syntax.
+ *
+ * The converter unescapes quotation marks, so the converted selector may
+ * contain a plain double quotation mark that never closes. Such selectors
+ * are valid old syntax and loaded before the XPath literal rules.
+ */
+const OLD_SYNTAX_XPATH_REGEXP = /\[-ext-xpath=/i;
+
+/**
  * Checks whether the parser is inside a `:contains()`-like argument.
  *
  * @param context Parser context.
@@ -103,13 +111,20 @@ const isInsideContainsArg = (context: Context): boolean => {
 
 /**
  * Checks whether the parser is inside a quoted absolute pseudo-class argument.
+ * The caller also checks that the quoted string closes later.
  *
  * @param context Parser context.
+ * @param bufferNode Current buffer node.
  *
  * @returns True if the parser is inside a quoted absolute pseudo-class argument.
  */
-const isInsideQuotedAbsolutePseudoArg = (context: Context): boolean => {
-    return context.quoteCharacter !== undefined;
+const isInsideQuotedAbsolutePseudoArg = (
+    context: Context,
+    bufferNode: AnySelectorNodeInterface | null,
+): boolean => {
+    return context.quoteCharacter !== undefined
+        && bufferNode !== null
+        && isAbsolutePseudoClassNode(bufferNode);
 };
 
 /**
@@ -145,10 +160,34 @@ const isEscapedToken = (tokens: Token[], index: number): boolean => {
 };
 
 /**
+ * Checks whether the quoted string that starts at the given token closes later.
+ *
+ * A closing quote is a matching quote that is not escaped by a backslash.
+ * A quote that never closes does not delimit a value, so parentheses inside it
+ * keep their previous meaning.
+ *
+ * @param tokens Selector tokens.
+ * @param startIndex Index of the opening quote token.
+ *
+ * @returns True if a matching unescaped quote follows.
+ */
+const hasClosingQuote = (tokens: Token[], startIndex: number): boolean => {
+    const quote = tokens[startIndex]?.value;
+    for (let index = startIndex + 1; index < tokens.length; index += 1) {
+        if (tokens[index]?.value === quote && !isEscapedToken(tokens, index)) {
+            return true;
+        }
+    }
+    return false;
+};
+
+/**
  * Parses selector into ast with the given escape rules.
  *
  * @param selector Selector to parse.
  * @param useLegacyXPathRules Flag for the escape rules of the previous parser version.
+ * @param allowUnterminatedDoubleQuote True for the deprecated `[-ext-xpath="..."]`
+ * syntax, which may become a plain unterminated double quotation mark after conversion.
  *
  * @returns Parsed ast.
  * @throws An error on invalid selector.
@@ -156,6 +195,7 @@ const isEscapedToken = (tokens: Token[], index: number): boolean => {
 const parseSelector = (
     selector: string,
     useLegacyXPathRules: boolean,
+    allowUnterminatedDoubleQuote = false,
 ): AnySelectorNodeInterface => {
     const tokens = tokenizeSelector(selector);
 
@@ -170,6 +210,7 @@ const parseSelector = (
         attributeBuffer: '',
         isRegexpOpen: false,
         quoteCharacter: undefined,
+        quoteCloses: false,
         shouldOptimize: false,
     };
 
@@ -222,6 +263,7 @@ const parseSelector = (
             && (isInsideXPath || !isEscapedToken(tokens, i))) {
             if (context.quoteCharacter === tokenValue) {
                 context.quoteCharacter = undefined;
+                context.quoteCloses = false;
             } else if (context.quoteCharacter === undefined
                 && (isInsideXPath
                     || canOpenQuote(
@@ -230,6 +272,10 @@ const parseSelector = (
                         isInsideContainsArg(context),
                     ))) {
                 context.quoteCharacter = tokenValue;
+                // inside `:xpath()` a literal holds until its matching quote,
+                // so parentheses in it are plain text; outside `:xpath()`
+                // only a quote that closes later delimits a value
+                context.quoteCloses = isInsideXPath || hasClosingQuote(tokens, i);
             }
         }
 
@@ -452,6 +498,7 @@ const parseSelector = (
                             // 'isRegexpOpen' flag is needed for brackets balancing inside extended pseudo-class arg
                             if (tokenValue === SLASH
                                 && !isInsideXPath
+                                && context.quoteCharacter === undefined
                                 && context.extendedPseudoNamesStack.length > 0) {
                                 if (prevTokenValue === SLASH
                                     && prevToPrevTokenValue === BACKSLASH) {
@@ -688,11 +735,12 @@ const parseSelector = (
                         }
                         break;
                     case BRACKET.PARENTHESES.LEFT:
-                        // inside a quoted absolute pseudo-class argument parentheses
-                        // are plain text, so they should not affect the bracket stack
+                        // inside a quoted absolute pseudo-class argument that
+                        // closes later, parentheses are plain text, so they
+                        // should not affect the bracket stack
                         if (!useLegacyXPathRules
-                            && isInsideQuotedAbsolutePseudoArg(context)
-                            && isAbsolutePseudoClassNode(bufferNode)) {
+                            && context.quoteCloses
+                            && isInsideQuotedAbsolutePseudoArg(context, bufferNode)) {
                             updateBufferNode(context, tokenValue);
                             break;
                         }
@@ -737,11 +785,12 @@ const parseSelector = (
                         }
                         break;
                     case BRACKET.PARENTHESES.RIGHT:
-                        // inside a quoted absolute pseudo-class argument parentheses
-                        // are plain text, so they should not affect the bracket stack
+                        // inside a quoted absolute pseudo-class argument that
+                        // closes later, parentheses are plain text, so they
+                        // should not affect the bracket stack
                         if (!useLegacyXPathRules
-                            && isInsideQuotedAbsolutePseudoArg(context)
-                            && isAbsolutePseudoClassNode(bufferNode)) {
+                            && context.quoteCloses
+                            && isInsideQuotedAbsolutePseudoArg(context, bufferNode)) {
                             updateBufferNode(context, tokenValue);
                             break;
                         }
@@ -903,11 +952,15 @@ const parseSelector = (
         throw new Error(`Unbalanced attribute brackets in selector: '${selector}'`);
     }
 
-    if (useLegacyXPathRules && context.quoteCharacter === DOUBLE_QUOTE) {
+    if (useLegacyXPathRules
+        && !allowUnterminatedDoubleQuote
+        && context.quoteCharacter === DOUBLE_QUOTE) {
         // The merged Extended CSS tokenizer rejects only a plain double
         // quotation mark that never closes: its previous-handler scan tracked
         // only `"`. An unterminated apostrophe literal keeps loading, so a
-        // leftover single quote is accepted here too.
+        // leftover single quote is accepted here too. The deprecated
+        // `[-ext-xpath="..."]` syntax is exempt: the converter unescapes
+        // quotation marks, so its converted form has the same shape.
         throw new Error(`Unbalanced brackets for extended pseudo-class: '${XPATH_PSEUDO_CLASS_MARKER}'`);
     }
 
@@ -919,8 +972,8 @@ const parseSelector = (
 /**
  * Parses selector into ast for following element selection.
  *
- * The XPath 1.0 literal rules are tried first. If they leave a quoted string
- * unclosed, the selector is parsed again with the previous escape rules,
+ * The XPath 1.0 literal rules are tried first. If an `:xpath()` argument
+ * needs the previous rules, the selector is parsed again with those rules,
  * so malformed `:xpath()` arguments which loaded before keep loading,
  * like in the Extended CSS tokenizer.
  *
@@ -944,15 +997,20 @@ export const parse = (selector: string): AnySelectorNodeInterface => {
             throw error;
         }
 
-        // Use the same fallback decision as the selector scanner: retry only
-        // when the XPath 1.0 literal scan leaves a quoted string or a regexp
-        // literal open, not on every error.
-        if (!shouldUseLegacyXPathRules(convertedSelector, scanSelector(convertedSelector, {}))) {
+        // Retry only when an `:xpath()` argument needs the previous literal
+        // rules. The scanner takes the same decision per argument, so a
+        // malformed argument in one rule does not change the next one.
+        const { usedLegacyXPathRules } = scanSelector(convertedSelector, {});
+        if (!usedLegacyXPathRules) {
             throw error;
         }
 
         try {
-            return parseSelector(selector, true);
+            return parseSelector(
+                selector,
+                true,
+                OLD_SYNTAX_XPATH_REGEXP.test(selector),
+            );
         } catch {
             // the previous rules do not accept the selector either,
             // so report the error of the XPath 1.0 literal rules
