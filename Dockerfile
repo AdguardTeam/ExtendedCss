@@ -20,7 +20,7 @@ COPY . .
 # Test plan
 # =============================================================================
 
-FROM adguard/playwright-runner:22.20--1.56.0--0 AS test-base
+FROM adguard/playwright-runner:22.23--1.56.0--0 AS test-base
 WORKDIR /workdir
 ENV PNPM_STORE_DIR=/pnpm-store
 # Signal a CI environment to vitest (see maxWorkers in vitest.config.ts) so the
