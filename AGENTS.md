@@ -285,9 +285,11 @@ Raw CSS string
   selector scanner finds each argument end with the XPath 1.0
   literal rules. When these rules fail or find a later end than
   the previous rules, the scanner uses the previous rules and
-  marks the argument. `parse()` retries once with the previous
-  parser rules when any argument needs them, and rethrows the
-  original error if the retry fails. The deprecated
+  marks the argument. `parse()` retries only after its first
+  parse throws. It then reparses the whole converted selector
+  with the previous parser rules, not only the argument that
+  needed them, and rethrows the original error if the retry
+  fails. The deprecated
   `[-ext-xpath="..."]` syntax is exempt from the quote-kind
   policy, so a converted unterminated double quotation mark still
   loads. A new-syntax unterminated double quotation mark stays
