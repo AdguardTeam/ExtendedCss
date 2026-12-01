@@ -1,5 +1,5 @@
 import { tokenizeSelector } from './tokenizer';
-import { convert } from './converter';
+import { convert, OLD_SYNTAX_XPATH_REGEXP } from './converter';
 import { NODE, AnySelectorNodeInterface } from './nodes';
 
 import { Context } from './utils/parser-types';
@@ -88,15 +88,6 @@ import {
 const XPATH_PSEUDO_SELECTING_ROOT = 'body';
 
 const NO_WHITESPACE_ERROR_PREFIX = 'No white space is allowed before or after extended pseudo-class name in selector';
-
-/**
- * Regexp matching the deprecated `[-ext-xpath="..."]` syntax.
- *
- * The converter unescapes quotation marks, so the converted selector may
- * contain a plain double quotation mark that never closes. Such selectors
- * are valid old syntax and loaded before the XPath literal rules.
- */
-const OLD_SYNTAX_XPATH_REGEXP = /\[-ext-xpath=/i;
 
 /**
  * Checks whether the parser is inside a `:contains()`-like argument.
