@@ -160,24 +160,66 @@ const isEscapedToken = (tokens: Token[], index: number): boolean => {
 };
 
 /**
- * Checks whether the quoted string that starts at the given token closes later.
+ * Checks whether the quoted string that starts at the given token closes later
+ * inside the owning pseudo-class argument.
  *
  * A closing quote is a matching quote that is not escaped by a backslash.
+ * After the matching quote the owning pseudo-class argument must continue,
+ * so a quote that opens a value in the next selector does not count, e.g.
+ * `div:matches-css(content: "), span[title="x"]`. The owning argument must
+ * also close after the matching quote.
+ *
  * A quote that never closes does not delimit a value, so parentheses inside it
  * keep their previous meaning.
  *
  * @param tokens Selector tokens.
  * @param startIndex Index of the opening quote token.
  *
- * @returns True if a matching unescaped quote follows.
+ * @returns True if a matching unescaped quote follows and the owning argument
+ * closes after it.
  */
 const hasClosingQuote = (tokens: Token[], startIndex: number): boolean => {
     const quote = tokens[startIndex]?.value;
+    let closingIndex = -1;
     for (let index = startIndex + 1; index < tokens.length; index += 1) {
         if (tokens[index]?.value === quote && !isEscapedToken(tokens, index)) {
-            return true;
+            closingIndex = index;
+            break;
         }
     }
+    if (closingIndex === -1) {
+        return false;
+    }
+
+    // a closed value continues with the rest of the argument: a closing
+    // parenthesis, an attribute bracket or a comma;
+    // a quote that opens a value in the next selector is followed by that
+    // value, e.g. `span[title="x"]` after `div:matches-css(content: ")`
+    let nextIndex = closingIndex + 1;
+    while (nextIndex < tokens.length && isWhiteSpaceChar(tokens[nextIndex]?.value ?? '')) {
+        nextIndex += 1;
+    }
+    const valueAfterQuote = tokens[nextIndex]?.value;
+    if (valueAfterQuote !== BRACKET.PARENTHESES.RIGHT
+        && valueAfterQuote !== BRACKET.SQUARE.RIGHT
+        && valueAfterQuote !== COMMA) {
+        return false;
+    }
+
+    // a quote delimits a value only when the owning argument can close later
+    let balance = 0;
+    for (let index = closingIndex + 1; index < tokens.length; index += 1) {
+        const value = tokens[index]?.value;
+        if (value === BRACKET.PARENTHESES.LEFT) {
+            balance += 1;
+        } else if (value === BRACKET.PARENTHESES.RIGHT) {
+            if (balance === 0) {
+                return true;
+            }
+            balance -= 1;
+        }
+    }
+
     return false;
 };
 

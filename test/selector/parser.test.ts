@@ -382,6 +382,15 @@ describe('absolute extended selectors', () => {
                     { isAbsolute: true, name, value: 'content: "a)b"' },
                 ],
             },
+            {
+                // a comma after a parenthesis inside a quoted value is
+                // plain text, not a selector-list separator
+                actual: 'div:matches-css(content: "a),b")',
+                expected: [
+                    { isRegular: true, value: 'div' },
+                    { isAbsolute: true, name, value: 'content: "a),b"' },
+                ],
+            },
         ];
         test.each(testsInputs)('%s', (input) => expectSingleSelectorAstWithAnyChildren(input));
     });
@@ -698,6 +707,15 @@ describe('absolute extended selectors', () => {
                 expected: [
                     { isRegular: true, value: 'div' },
                     { isAbsolute: true, name, value: '[data-x = ":remove-attr(title)"]' },
+                ],
+            },
+            {
+                // a parenthesis and a comma inside a quoted attribute value
+                // are plain text
+                actual: 'div:upward(div[title="a),b"])',
+                expected: [
+                    { isRegular: true, value: 'div' },
+                    { isAbsolute: true, name, value: 'div[title="a),b"]' },
                 ],
             },
         ];
@@ -3226,6 +3244,10 @@ describe('backward compatibility of quoted arguments', () => {
         'div:matches-css(background-image: url("/a"), url(*/b*))',
         'div:matches-css(content: "a)b)',
         'div:matches-attr(")',
+        // a quote from the next selector in the list must not close the value
+        'div:matches-css(content: "), span[title="x"]',
+        'div:matches-css(content: "), span[title="x"]:contains(y)',
+        'div:matches-css(content: "), span:matches-css(content: "z")',
     ];
     test.each(selectors)('%s', (selector) => {
         expect(() => parse(selector)).not.toThrow();
