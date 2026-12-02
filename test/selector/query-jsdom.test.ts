@@ -547,11 +547,10 @@ describe('extended pseudo-classes', () => {
 
         describe('matches-attr - invalid args', () => {
             const matchAttrErrorText = `${MATCHING_ELEMENT_ERROR_PREFIX} attributes`;
-            const INVALID_REGEXP_ERROR_TEXT = 'Invalid regexp pattern';
             const toThrowInputs = [
                 { selector: 'div:matches-attr()', error: 'Missing arg for :matches-attr() pseudo-class' },
-                { selector: 'div:matches-attr("//")', error: INVALID_REGEXP_ERROR_TEXT },
-                { selector: 'div:matches-attr("//"="/./")', error: INVALID_REGEXP_ERROR_TEXT },
+                { selector: 'div:matches-attr("//")', error: matchAttrErrorText },
+                { selector: 'div:matches-attr("//"="/./")', error: matchAttrErrorText },
                 { selector: 'div:matches-attr(*)', error: matchAttrErrorText },
                 { selector: 'div:matches-attr(".?"="/^[0-9]*$/")', error: matchAttrErrorText },
                 { selector: 'div:matches-attr(")', error: matchAttrErrorText },
@@ -749,11 +748,10 @@ describe('extended pseudo-classes', () => {
 
         describe('matches-property - invalid args', () => {
             const MISSING_ARG_ERROR_TEXT = 'Missing arg for :matches-property() pseudo-class';
-            const INVALID_REGEXP_ERROR_TEXT = 'Invalid regexp pattern';
             const matchPropErrorText = `${MATCHING_ELEMENT_ERROR_PREFIX} properties`;
             const toThrowInputs = [
                 { selector: 'div:matches-property()', error: MISSING_ARG_ERROR_TEXT },
-                { selector: 'div:matches-property("//")', error: INVALID_REGEXP_ERROR_TEXT },
+                { selector: 'div:matches-property("//")', error: matchPropErrorText },
                 { selector: 'div:matches-property(".?"="/^[0-9]*$/")', error: matchPropErrorText },
                 { selector: 'div:matches-property(.prop.id)', error: matchPropErrorText },
                 { selector: 'div:matches-property(abc./aa.?+./test/)', error: matchPropErrorText },
@@ -770,8 +768,9 @@ describe('extended pseudo-classes', () => {
                 <div id="root" level="0">
                     <div id="parent" level="1">
                         <div id="child" class="base" level="2">
-                            <div id="inner" class="baseInner" level="3">
+                            <div id="inner" class="baseInner" level="3" data-url="/">
                                 test-xpath-content
+                                <a id="link" href="/en">link</a>
                             </div>
                         </div>
                     </div>
@@ -790,6 +789,26 @@ describe('extended pseudo-classes', () => {
                 { actual: ':xpath(//*[@class="base"]/..)', expected: 'div#parent' },
                 { actual: ':xpath(//div[contains(text(),"test-xpath-content")])', expected: 'div#inner' },
                 { actual: '*:xpath(//div[contains(text(),"test-xpath-content")])', expected: 'div#inner' },
+                {
+                    // a single-quoted :xpath() literal is parsed
+                    actual: ":xpath(//div[contains(text(),'test-xpath-content')])",
+                    expected: 'div#inner',
+                },
+                {
+                    // a parenthesis inside an :xpath() literal should not end the argument
+                    actual: ':xpath(//div[contains(@class,"baseInner")][contains(")", ")")])',
+                    expected: 'div#inner',
+                },
+                {
+                    // a slash inside a quoted :xpath() literal should not open a regexp
+                    actual: ":xpath(//a[starts-with(@href,'/')])",
+                    expected: 'a#link',
+                },
+                {
+                    // a slash as the whole quoted :xpath() literal
+                    actual: ":xpath(//div[@data-url='/'])",
+                    expected: 'div#inner',
+                },
             ];
             test.each(successInputs)('%s', (input) => expectSuccessInput(input));
         });
@@ -859,7 +878,7 @@ describe('extended pseudo-classes', () => {
             const invalidArgErrorText = 'Invalid argument of :nth-ancestor pseudo-class';
             const toThrowInputs = [
                 { selector: 'div:nth-ancestor()', error: 'Missing arg for :nth-ancestor() pseudo-class' },
-                { selector: 'div:nth-ancestor("//")', error: 'Invalid regexp pattern' },
+                { selector: 'div:nth-ancestor("//")', error: invalidArgErrorText },
                 { selector: 'div:nth-ancestor(0)', error: invalidArgErrorText },
                 { selector: 'div:nth-ancestor(300)', error: invalidArgErrorText },
             ];

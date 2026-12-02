@@ -280,7 +280,24 @@ Raw CSS string
 - **Error handling**: Parsers throw on invalid input with
   descriptive error messages using prefixed constants from
   `src/common/constants.ts`. Errors are not caught within the
-  parsing pipeline — they propagate to the caller.
+  parsing pipeline — they propagate to the caller. One
+  compatibility exception exists for `:xpath()` arguments. The
+  selector scanner finds each argument end with the XPath 1.0
+  literal rules and stops at the style block of the rule. When
+  these rules fail or find a later end than the previous rules,
+  the scanner uses the previous rules and marks the argument. A
+  closing parenthesis after the style block does not complete the
+  argument. When neither rule set finds the end, the scanner scans
+  the rest with the normal rules, so a malformed argument does not
+  hide a following style block. `parse()` retries only after its
+  first parse throws. It then re-parses the whole converted
+  selector with the previous parser rules, not only the argument
+  that needed them, and rethrows the original error if the retry
+  fails. The deprecated
+  `[-ext-xpath="..."]` syntax is exempt from the quote-kind
+  policy, so a converted unterminated double quotation mark still
+  loads. A new-syntax unterminated double quotation mark stays
+  invalid, while an unterminated apostrophe literal loads.
 - **Naming conventions**: Files use kebab-case. Types and classes
   use PascalCase. Functions and variables use camelCase.
   Constants use UPPER_SNAKE_CASE.
