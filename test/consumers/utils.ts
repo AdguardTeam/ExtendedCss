@@ -275,27 +275,23 @@ export const packAndInstallPackage = (fixtureDir: string): string => {
         packageJson.version = CONSUMER_PACKAGE_VERSION;
         fs.writeFileSync(packageJsonPath, `${JSON.stringify(packageJson, null, 4)}\n`);
 
-        const packOutput = runCommand(
+        runCommand(
             'npm',
-            ['pack', '--json', '--ignore-scripts', '--pack-destination', fixtureDir],
+            ['pack', '--ignore-scripts', '--pack-destination', fixtureDir],
             stagingDir,
         );
-        const jsonStart = packOutput.indexOf('[');
-        const jsonEnd = packOutput.lastIndexOf(']');
-        if (jsonStart === -1 || jsonEnd === -1) {
-            throw new Error(`npm pack did not return JSON output: ${packOutput}`);
-        }
 
-        const packResult = JSON.parse(packOutput.slice(jsonStart, jsonEnd + 1)) as Array<{ filename: string }>;
-        const tarballName = packResult[0]?.filename;
+        // Read the tarball from the destination directory instead of parsing
+        // the `npm pack` output. The shape of the `--json` output differs
+        // between npm versions, and npm can print extra lines to stdout.
+        const tarballName = fs.readdirSync(fixtureDir)
+            .find((fileName) => fileName.endsWith('.tgz'));
 
         if (!tarballName) {
-            throw new Error('npm pack did not return a tarball file name.');
+            throw new Error('npm pack did not create a tarball file.');
         }
 
-        const tarballPath = path.isAbsolute(tarballName)
-            ? tarballName
-            : path.join(fixtureDir, tarballName);
+        const tarballPath = path.join(fixtureDir, tarballName);
 
         runCommand(
             'npm',
