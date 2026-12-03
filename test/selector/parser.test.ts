@@ -373,6 +373,24 @@ describe('absolute extended selectors', () => {
                     { isAbsolute: true, name, value: 'background-image: /^url\\(https:\\/\\/example\\.org\\//' },
                 ],
             },
+            {
+                // a parenthesis inside a quoted value that closes later
+                // should not end the argument
+                actual: 'div:matches-css(content: "a)b")',
+                expected: [
+                    { isRegular: true, value: 'div' },
+                    { isAbsolute: true, name, value: 'content: "a)b"' },
+                ],
+            },
+            {
+                // a comma after a parenthesis inside a quoted value is
+                // plain text, not a selector-list separator
+                actual: 'div:matches-css(content: "a),b")',
+                expected: [
+                    { isRegular: true, value: 'div' },
+                    { isAbsolute: true, name, value: 'content: "a),b"' },
+                ],
+            },
         ];
         test.each(testsInputs)('%s', (input) => expectSingleSelectorAstWithAnyChildren(input));
     });
@@ -481,6 +499,163 @@ describe('absolute extended selectors', () => {
                     { isAbsolute: true, name, value: '//div[@class="user-content"]/div[@class="snippet-clear"]/following-sibling::text()[contains(.,"Advertisement")]' },
                 ],
             },
+            {
+                // a parenthesis inside a single-quoted :xpath() literal
+                // should not end the argument
+                actual: "div:xpath(//div[contains(text(),')')])",
+                expected: [
+                    { isRegular: true, value: 'div' },
+                    { isAbsolute: true, name, value: "//div[contains(text(),')')]" },
+                ],
+            },
+            {
+                // a parenthesis inside a double-quoted :xpath() literal
+                // should not end the argument
+                actual: 'div:xpath(//div[contains(text(),")")])',
+                expected: [
+                    { isRegular: true, value: 'div' },
+                    { isAbsolute: true, name, value: '//div[contains(text(),")")]' },
+                ],
+            },
+            {
+                // a quote of the other kind inside an :xpath() literal is plain text
+                actual: 'div:xpath(//div[@a=\'x"y\'])',
+                expected: [
+                    { isRegular: true, value: 'div' },
+                    { isAbsolute: true, name, value: '//div[@a=\'x"y\']' },
+                ],
+            },
+            {
+                // a slash inside a quoted :xpath() literal should not open a regexp
+                actual: "div:xpath(//a[starts-with(@href,'/')])",
+                expected: [
+                    { isRegular: true, value: 'div' },
+                    { isAbsolute: true, name, value: "//a[starts-with(@href,'/')]" },
+                ],
+            },
+            {
+                // a slash with a preceding space inside a quoted :xpath() literal
+                actual: "div:xpath(//a[starts-with(@href, '/')])",
+                expected: [
+                    { isRegular: true, value: 'div' },
+                    { isAbsolute: true, name, value: "//a[starts-with(@href, '/')]" },
+                ],
+            },
+            {
+                // a slash before other characters inside a quoted :xpath() literal
+                actual: ":xpath(//a[contains(@href,'/en')])",
+                expected: [
+                    { isRegular: true, value: 'body' },
+                    { isAbsolute: true, name, value: "//a[contains(@href,'/en')]" },
+                ],
+            },
+            {
+                // a slash as the whole quoted :xpath() literal
+                actual: ":xpath(//div[@data-url='/'])",
+                expected: [
+                    { isRegular: true, value: 'body' },
+                    { isAbsolute: true, name, value: "//div[@data-url='/']" },
+                ],
+            },
+            {
+                // a backslash inside an :xpath() literal is not an escape
+                actual: ":xpath(//div[@a='\\'])",
+                expected: [
+                    { isRegular: true, value: 'body' },
+                    { isAbsolute: true, name, value: "//div[@a='\\']" },
+                ],
+            },
+            {
+                // a quote of the other kind inside an :xpath() literal is plain text
+                actual: 'div:xpath(//div[@a="x\'y"])',
+                expected: [
+                    { isRegular: true, value: 'div' },
+                    { isAbsolute: true, name, value: '//div[@a="x\'y"]' },
+                ],
+            },
+            {
+                // both quote kinds in one :xpath() argument
+                actual: 'div:xpath(//div[contains(text(),\'x\') and @a="y"])',
+                expected: [
+                    { isRegular: true, value: 'div' },
+                    { isAbsolute: true, name, value: '//div[contains(text(),\'x\') and @a="y"]' },
+                ],
+            },
+            {
+                // a reverse solidus before the closing quote of a double-quoted
+                // :xpath() literal is a plain character
+                actual: 'div:xpath(//div[@a="C:\\"])',
+                expected: [
+                    { isRegular: true, value: 'div' },
+                    { isAbsolute: true, name, value: '//div[@a="C:\\"]' },
+                ],
+            },
+            {
+                // an escaped opening quote is paired with the closing quote
+                actual: 'div:xpath(//div[@a=\\"x\\"])',
+                expected: [
+                    { isRegular: true, value: 'div' },
+                    { isAbsolute: true, name, value: '//div[@a=\\"x\\"]' },
+                ],
+            },
+            {
+                // an escaped reverse solidus does not escape a parenthesis
+                actual: 'div:xpath(//a[contains(a\\\\)])',
+                expected: [
+                    { isRegular: true, value: 'div' },
+                    { isAbsolute: true, name, value: '//a[contains(a\\\\)]' },
+                ],
+            },
+            {
+                // a single escaped parenthesis does not change the balance
+                actual: 'div:xpath(//a[contains(a\\))]',
+                expected: [
+                    { isRegular: true, value: 'div' },
+                    { isAbsolute: true, name, value: '//a[contains(a\\)]' },
+                ],
+            },
+            {
+                // a malformed argument which loaded before keeps loading:
+                // the escaped double quote is plain text for the previous rules,
+                // so the next quote closes the literal
+                actual: 'div:xpath(//div[@a="x\\""])',
+                expected: [
+                    { isRegular: true, value: 'div' },
+                    { isAbsolute: true, name, value: '//div[@a="x\\""]' },
+                ],
+            },
+            {
+                // a malformed argument which loaded before keeps loading:
+                // the escaped apostrophe is plain text for the previous rules
+                actual: 'div:xpath(//div[contains(text(),\\\')])',
+                expected: [
+                    { isRegular: true, value: 'div' },
+                    { isAbsolute: true, name, value: '//div[contains(text(),\\\')]' },
+                ],
+            },
+            {
+                // a malformed argument which loaded before keeps loading:
+                // the escaped opening double quote never starts a literal
+                // for the previous rules
+                actual: 'div:xpath(//div[@a=\\"x])',
+                expected: [
+                    { isRegular: true, value: 'div' },
+                    { isAbsolute: true, name, value: '//div[@a=\\"x]' },
+                ],
+            },
+            {
+                // The merged Extended CSS tokenizer keeps an unterminated
+                // apostrophe literal loading: its previous-handler scan ignored
+                // apostrophes, so the `)` closes the argument. The policy is
+                // intentionally quote-kind specific; a plain double quotation
+                // mark that never closes stays invalid (see the invalid selector
+                // table below).
+                actual: "div:xpath(//div[@a='x])",
+                expected: [
+                    { isRegular: true, value: 'div' },
+                    { isAbsolute: true, name, value: "//div[@a='x]" },
+                ],
+            },
         ];
         /* eslint-enable max-len */
         test.each(testsInputs)('%s', (input) => expectSingleSelectorAstWithAnyChildren(input));
@@ -532,6 +707,15 @@ describe('absolute extended selectors', () => {
                 expected: [
                     { isRegular: true, value: 'div' },
                     { isAbsolute: true, name, value: '[data-x = ":remove-attr(title)"]' },
+                ],
+            },
+            {
+                // a parenthesis and a comma inside a quoted attribute value
+                // are plain text
+                actual: 'div:upward(div[title="a),b"])',
+                expected: [
+                    { isRegular: true, value: 'div' },
+                    { isAbsolute: true, name, value: 'div[title="a),b"]' },
                 ],
             },
         ];
@@ -956,6 +1140,26 @@ describe('old syntax', () => {
                 { isAbsolute: true, name: 'contains', value: '/\\s[a-t]{8}$/' },
                 { isRegular: true, value: '+ *' },
                 { isAbsolute: true, name: 'contains', value: '/^[^\\"\\\'"]{30}quickly/' },
+            ],
+        },
+        {
+            // The fallback decision uses the converted selector:
+            // `[-ext-xpath="..."]` becomes `:xpath(...)` before the selector
+            // is parsed.
+            actual: '[-ext-xpath="//div[@a=\'x]"]',
+            expected: [
+                { isRegular: true, value: 'body' },
+                { isAbsolute: true, name: 'xpath', value: "//div[@a='x]" },
+            ],
+        },
+        {
+            // The converter unescapes quotation marks, so the converted
+            // selector may contain a plain double quote that never closes.
+            // The deprecated old syntax keeps loading.
+            actual: '[-ext-xpath="//div[@a=\\"x]"]',
+            expected: [
+                { isRegular: true, value: 'body' },
+                { isAbsolute: true, name: 'xpath', value: '//div[@a="x]' },
             ],
         },
     ];
@@ -3030,6 +3234,31 @@ describe('fail on white space which is before or after extended pseudo-class nam
     });
 });
 
+describe('backward compatibility of quoted arguments', () => {
+    // These selectors parse on master. Quoted parentheses and slashes must not
+    // change the argument boundary for pseudo-classes other than `:xpath()`.
+    const selectors = [
+        'div:matches-css(content: \')',
+        'a:contains((Sponsored) Label: \'Try)',
+        'div:matches-css(content: "a)b / c")',
+        'div:matches-css(background-image: url("/a"), url(*/b*))',
+        'div:matches-css(content: "a)b)',
+        'div:matches-attr(")',
+        // a quote from the next selector in the list must not close the value
+        'div:matches-css(content: "), span[title="x"]',
+        'div:matches-css(content: "), span[title="x"]:contains(y)',
+        'div:matches-css(content: "), span:matches-css(content: "z")',
+        // an attribute flag may follow the quoted value
+        'b:upward([data-open="(" i][data-close=")"])',
+        // a quote that starts the next value must not close the scanned value
+        'div:matches-css(font-family: "Ad*), span[title=")"]',
+        "div:contains((a): 'b):xpath(//p[@a='x'])",
+    ];
+    test.each(selectors)('%s', (selector) => {
+        expect(() => parse(selector)).not.toThrow();
+    });
+});
+
 describe('fail on invalid selector', () => {
     describe('standard', () => {
         const toThrowInputs = [
@@ -3110,6 +3339,13 @@ describe('fail on invalid selector', () => {
             {
                 selector: 'div:has(:',
                 error: 'Invalid pseudo-class arg at the end of selector',
+            },
+            {
+                // A plain double quotation mark that never closes stays invalid,
+                // unlike the unterminated apostrophe literal above: the merged
+                // tokenizer's previous-handler scan tracked only `"`.
+                selector: 'div:xpath(//div[@a="x])',
+                error: 'Unbalanced brackets for extended pseudo-class',
             },
         ];
         test.each(toThrowInputs)('$selector', (input) => expectToThrowInput(input));

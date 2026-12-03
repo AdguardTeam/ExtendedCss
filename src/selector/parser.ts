@@ -1,4 +1,5 @@
 import { tokenizeSelector } from './tokenizer';
+import { convert, OLD_SYNTAX_XPATH_REGEXP } from './converter';
 import { NODE, AnySelectorNodeInterface } from './nodes';
 
 import { Context } from './utils/parser-types';
@@ -40,7 +41,11 @@ import { TOKEN_TYPE, Token } from '../common/tokenizer';
 
 import { getLast } from '../common/utils/arrays';
 import { isActionPseudoMarker, throwActionError } from '../common/utils/action-arg';
-import { canOpenQuote } from '../common/utils/selector-scanner';
+import {
+    canOpenQuote,
+    isInsideXPathPseudoStack,
+    scanSelector,
+} from '../common/utils/selector-scanner';
 
 import {
     BRACKET,
@@ -96,6 +101,24 @@ const isInsideContainsArg = (context: Context): boolean => {
 };
 
 /**
+ * Checks whether the parser is inside a quoted absolute pseudo-class argument.
+ * The caller also checks that the quoted string closes later.
+ *
+ * @param context Parser context.
+ * @param bufferNode Current buffer node.
+ *
+ * @returns True if the parser is inside a quoted absolute pseudo-class argument.
+ */
+const isInsideQuotedAbsolutePseudoArg = (
+    context: Context,
+    bufferNode: AnySelectorNodeInterface | null,
+): boolean => {
+    return context.quoteCharacter !== undefined
+        && bufferNode !== null
+        && isAbsolutePseudoClassNode(bufferNode);
+};
+
+/**
  * Normalizes a token value for quote opening checks:
  * `=` is not a separate token, so it can be a part of a word
  * (e.g. `data-x=`), and such a token should be treated as `=`.
@@ -128,14 +151,154 @@ const isEscapedToken = (tokens: Token[], index: number): boolean => {
 };
 
 /**
- * Parses selector into ast for following element selection.
+ * Checks whether a quote token starts a new value: it follows `=`, `:`
+ * or whitespace after them, e.g. `[title="`, `content: "`.
+ *
+ * @param tokens Selector tokens.
+ * @param index Index of the quote token.
+ *
+ * @returns True if the quote starts a new value.
+ */
+const startsNewValue = (tokens: Token[], index: number): boolean => {
+    const valueBeforeQuote = tokens[index - 1]?.value;
+    const prevChar = normalizeQuoteChar(valueBeforeQuote);
+    if (prevChar === EQUAL_SIGN || prevChar === COLON) {
+        return true;
+    }
+    if (valueBeforeQuote === undefined || !isWhiteSpaceChar(valueBeforeQuote)) {
+        return false;
+    }
+    let prevNonWhitespaceValue: string | undefined;
+    for (let prevIndex = index - 2; prevIndex >= 0; prevIndex -= 1) {
+        const value = tokens[prevIndex]?.value;
+        if (value !== undefined && !isWhiteSpaceChar(value)) {
+            prevNonWhitespaceValue = value;
+            break;
+        }
+    }
+    const normalizedPrevValue = normalizeQuoteChar(prevNonWhitespaceValue);
+    return normalizedPrevValue === EQUAL_SIGN || normalizedPrevValue === COLON;
+};
+
+/**
+ * Finds the index of the next non-whitespace token.
+ *
+ * @param tokens Selector tokens.
+ * @param startIndex Index to start the search from.
+ *
+ * @returns Index of the next non-whitespace token or the token list length.
+ */
+const getNextNonWhitespaceTokenIndex = (tokens: Token[], startIndex: number): number => {
+    let index = startIndex;
+    while (index < tokens.length && isWhiteSpaceChar(tokens[index]?.value ?? '')) {
+        index += 1;
+    }
+    return index;
+};
+
+/**
+ * Checks whether the token after a closing quote continues the owning argument:
+ * a closing parenthesis, an attribute bracket, a comma, or an attribute flag
+ * before the closing bracket.
+ *
+ * @param tokens Selector tokens.
+ * @param closingIndex Index of the closing quote token.
+ *
+ * @returns True if the token after the quote continues the owning argument.
+ */
+const continuesQuotedArgument = (tokens: Token[], closingIndex: number): boolean => {
+    const nextIndex = getNextNonWhitespaceTokenIndex(tokens, closingIndex + 1);
+    const valueAfterQuote = tokens[nextIndex]?.value;
+    if (valueAfterQuote === BRACKET.PARENTHESES.RIGHT
+        || valueAfterQuote === BRACKET.SQUARE.RIGHT
+        || valueAfterQuote === COMMA) {
+        return true;
+    }
+    // an attribute flag may follow the value, e.g. `[data-open="(" i]`
+    if (valueAfterQuote !== undefined && /^[is]$/i.test(valueAfterQuote)) {
+        const afterFlagIndex = getNextNonWhitespaceTokenIndex(tokens, nextIndex + 1);
+        return tokens[afterFlagIndex]?.value === BRACKET.SQUARE.RIGHT;
+    }
+    return false;
+};
+
+/**
+ * Checks whether the quoted string that starts at the given token closes later
+ * inside the owning pseudo-class argument.
+ *
+ * A closing quote is a matching quote that is not escaped by a backslash.
+ * After the matching quote the owning pseudo-class argument must continue,
+ * so a quote that opens a value in the next selector does not count, e.g.
+ * `div:matches-css(content: "), span[title="x"]`. The owning argument must
+ * also close after the matching quote.
+ *
+ * A matching quote that starts a new value, e.g. `[title=")"]` after
+ * `div:matches-css(font-family: "Ad*), span`, belongs to that value, not to
+ * the scanned one, so the scanned quote does not delimit a value either.
+ *
+ * A quote that never closes does not delimit a value, so parentheses inside it
+ * keep their previous meaning.
+ *
+ * @param tokens Selector tokens.
+ * @param startIndex Index of the opening quote token.
+ *
+ * @returns True if a matching unescaped quote follows and the owning argument
+ * closes after it.
+ */
+const hasClosingQuote = (tokens: Token[], startIndex: number): boolean => {
+    const quote = tokens[startIndex]?.value;
+    let closingIndex = -1;
+    for (let index = startIndex + 1; index < tokens.length; index += 1) {
+        if (tokens[index]?.value !== quote || isEscapedToken(tokens, index)) {
+            continue;
+        }
+        if (startsNewValue(tokens, index)) {
+            return false;
+        }
+        closingIndex = index;
+        break;
+    }
+    if (closingIndex === -1) {
+        return false;
+    }
+
+    if (!continuesQuotedArgument(tokens, closingIndex)) {
+        return false;
+    }
+
+    // a quote delimits a value only when the owning argument can close later
+    let balance = 0;
+    for (let index = closingIndex + 1; index < tokens.length; index += 1) {
+        const value = tokens[index]?.value;
+        if (value === BRACKET.PARENTHESES.LEFT) {
+            balance += 1;
+        } else if (value === BRACKET.PARENTHESES.RIGHT) {
+            if (balance === 0) {
+                return true;
+            }
+            balance -= 1;
+        }
+    }
+
+    return false;
+};
+
+/**
+ * Parses selector into ast with the given escape rules.
  *
  * @param selector Selector to parse.
+ * @param useLegacyXPathRules Flag for the escape rules of the previous parser version.
+ * @param allowUnterminatedDoubleQuote True for the deprecated `[-ext-xpath="..."]`
+ * syntax, which may become a plain unterminated double quotation mark after conversion.
  *
  * @returns Parsed ast.
  * @throws An error on invalid selector.
  */
-export const parse = (selector: string): AnySelectorNodeInterface => {
+const parseSelector = (
+    selector: string,
+    useLegacyXPathRules: boolean,
+    allowUnterminatedDoubleQuote = false,
+): AnySelectorNodeInterface => {
     const tokens = tokenizeSelector(selector);
 
     const context: Context = {
@@ -149,6 +312,7 @@ export const parse = (selector: string): AnySelectorNodeInterface => {
         attributeBuffer: '',
         isRegexpOpen: false,
         quoteCharacter: undefined,
+        quoteCloses: false,
         shouldOptimize: false,
     };
 
@@ -189,25 +353,39 @@ export const parse = (selector: string): AnySelectorNodeInterface => {
         const previousToPreviousToken = tokens[i - 2];
         const prevToPrevTokenValue = previousToPreviousToken?.value;
 
+        let bufferNode = getBufferNode(context);
+
         // track quoted strings to not treat their contents as selector syntax,
         // e.g. ':upward([data-x=":remove-attr(title)"])';
-        // quotes in plain text, e.g. ':contains(Don't)', should not open a string
+        // quotes in plain text, e.g. ':contains(Don't)', should not open a string;
+        // inside `:xpath()` a quoted string may start anywhere and backslashes
+        // are not escape characters
+        const isInsideXPath = !useLegacyXPathRules
+            && isInsideXPathPseudoStack(context.extendedPseudoNamesStack);
         if ((tokenValue === SINGLE_QUOTE || tokenValue === DOUBLE_QUOTE)
-            && !isEscapedToken(tokens, i)
-            && !context.isRegexpOpen) {
+            && !context.isRegexpOpen
+            && (isInsideXPath || !isEscapedToken(tokens, i))) {
             if (context.quoteCharacter === tokenValue) {
                 context.quoteCharacter = undefined;
+                context.quoteCloses = false;
             } else if (context.quoteCharacter === undefined
-                && canOpenQuote(
-                    normalizeQuoteChar(prevTokenValue),
-                    normalizeQuoteChar(prevNonWhitespaceTokenValue),
-                    isInsideContainsArg(context),
-                )) {
+                && (isInsideXPath
+                    || canOpenQuote(
+                        normalizeQuoteChar(prevTokenValue),
+                        normalizeQuoteChar(prevNonWhitespaceTokenValue),
+                        isInsideContainsArg(context),
+                    ))) {
                 context.quoteCharacter = tokenValue;
+                // inside `:xpath()` a literal holds until its matching quote,
+                // so parentheses in it are plain text; outside `:xpath()`
+                // only a quote that closes later inside an absolute
+                // pseudo-class argument delimits a value
+                context.quoteCloses = isInsideXPath
+                    || (bufferNode !== null
+                        && isAbsolutePseudoClassNode(bufferNode)
+                        && hasClosingQuote(tokens, i));
             }
         }
-
-        let bufferNode = getBufferNode(context);
 
         switch (tokenType) {
             case TOKEN_TYPE.WORD:
@@ -230,6 +408,14 @@ export const parse = (selector: string): AnySelectorNodeInterface => {
                         throw new Error(`${NO_WHITESPACE_ERROR_PREFIX}: '${selector}'`);
                     }
                     const lowerCaseTokenValue = tokenValue.toLowerCase();
+                    if (lowerCaseTokenValue === XPATH_PSEUDO_CLASS_MARKER
+                        && context.quoteCharacter !== undefined) {
+                        // a quoted value of a previous argument cannot continue
+                        // into a new :xpath() argument, e.g.
+                        // `div:contains((a): 'b):xpath(//p[@a='x'])`
+                        context.quoteCharacter = undefined;
+                        context.quoteCloses = false;
+                    }
                     const isStandalonePseudo = isStandalonePseudoClass(lowerCaseTokenValue);
                     // save pseudo-class name for brackets balance checking only for functional pseudo-classes.
                     if (!isStandalonePseudo) {
@@ -425,6 +611,8 @@ export const parse = (selector: string): AnySelectorNodeInterface => {
                             updateBufferNode(context, tokenValue);
                             // 'isRegexpOpen' flag is needed for brackets balancing inside extended pseudo-class arg
                             if (tokenValue === SLASH
+                                && !isInsideXPath
+                                && context.quoteCharacter === undefined
                                 && context.extendedPseudoNamesStack.length > 0) {
                                 if (prevTokenValue === SLASH
                                     && prevToPrevTokenValue === BACKSLASH) {
@@ -661,6 +849,15 @@ export const parse = (selector: string): AnySelectorNodeInterface => {
                         }
                         break;
                     case BRACKET.PARENTHESES.LEFT:
+                        // inside a quoted absolute pseudo-class argument that
+                        // closes later, parentheses are plain text, so they
+                        // should not affect the bracket stack
+                        if (!useLegacyXPathRules
+                            && context.quoteCloses
+                            && isInsideQuotedAbsolutePseudoArg(context, bufferNode)) {
+                            updateBufferNode(context, tokenValue);
+                            break;
+                        }
                         // start of pseudo-class arg
                         if (isAbsolutePseudoClassNode(bufferNode)) {
                             // no brackets balancing needed inside
@@ -702,6 +899,15 @@ export const parse = (selector: string): AnySelectorNodeInterface => {
                         }
                         break;
                     case BRACKET.PARENTHESES.RIGHT:
+                        // inside a quoted absolute pseudo-class argument that
+                        // closes later, parentheses are plain text, so they
+                        // should not affect the bracket stack
+                        if (!useLegacyXPathRules
+                            && context.quoteCloses
+                            && isInsideQuotedAbsolutePseudoArg(context, bufferNode)) {
+                            updateBufferNode(context, tokenValue);
+                            break;
+                        }
                         if (isAbsolutePseudoClassNode(bufferNode)) {
                             // no brackets balancing needed inside
                             // 1. :xpath() extended pseudo-class arg
@@ -860,7 +1066,69 @@ export const parse = (selector: string): AnySelectorNodeInterface => {
         throw new Error(`Unbalanced attribute brackets in selector: '${selector}'`);
     }
 
+    if (useLegacyXPathRules
+        && !allowUnterminatedDoubleQuote
+        && context.quoteCharacter === DOUBLE_QUOTE) {
+        // The merged Extended CSS tokenizer rejects only a plain double
+        // quotation mark that never closes: its previous-handler scan tracked
+        // only `"`. An unterminated apostrophe literal keeps loading, so a
+        // leftover single quote is accepted here too. The deprecated
+        // `[-ext-xpath="..."]` syntax is exempt: the converter unescapes
+        // quotation marks, so its converted form has the same shape.
+        throw new Error(`Unbalanced brackets for extended pseudo-class: '${XPATH_PSEUDO_CLASS_MARKER}'`);
+    }
+
     return context.shouldOptimize
         ? optimizeAst(context.ast)
         : context.ast;
+};
+
+/**
+ * Parses selector into ast for following element selection.
+ *
+ * The XPath 1.0 literal rules are tried first. If an `:xpath()` argument
+ * needs the previous rules, the selector is parsed again with those rules,
+ * so malformed `:xpath()` arguments which loaded before keep loading,
+ * like in the Extended CSS tokenizer.
+ *
+ * @param selector Selector to parse.
+ *
+ * @returns Parsed ast.
+ * @throws An error on invalid selector.
+ */
+export const parse = (selector: string): AnySelectorNodeInterface => {
+    try {
+        return parseSelector(selector, false);
+    } catch (error: unknown) {
+        // The fallback decision must use the converted selector, because
+        // `parseSelector()` converts the old `[-ext-xpath="..."]` syntax
+        // inside `tokenizeSelector()`.
+        let convertedSelector: string;
+        try {
+            convertedSelector = convert(selector);
+        } catch {
+            // the selector cannot be normalized, so the original error stands
+            throw error;
+        }
+
+        // Retry only when an `:xpath()` argument needs the previous literal
+        // rules. The scanner takes the same decision per argument, so a
+        // malformed argument in one rule does not change the next one.
+        const { usedLegacyXPathRules } = scanSelector(convertedSelector, {});
+        if (!usedLegacyXPathRules) {
+            throw error;
+        }
+
+        try {
+            return parseSelector(
+                selector,
+                true,
+                OLD_SYNTAX_XPATH_REGEXP.test(selector),
+            );
+        } catch {
+            // the previous rules do not accept the selector either,
+            // so report the error of the XPath 1.0 literal rules
+            throw error;
+        }
+    }
 };

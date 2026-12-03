@@ -60,6 +60,13 @@ export type Context = {
     quoteCharacter: QuoteMark | undefined;
 
     /**
+     * Flag for a quoted string that closes later.
+     * Parentheses inside such a string in an absolute pseudo-class argument
+     * are plain text.
+     */
+    quoteCloses: boolean;
+
+    /**
      * Flag for optimizing ast before return.
      * Needed for :not() and :is() pseudo-classes
      * which should be parsed as standard if arg has no extended selector.

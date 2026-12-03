@@ -1,5 +1,5 @@
 # Base for build plan (node-ssh)
-FROM adguard/node-ssh:22.22--0 AS base
+FROM adguard/node-ssh:22.23--0 AS base
 WORKDIR /workdir
 ENV PNPM_STORE_DIR=/pnpm-store
 
@@ -20,7 +20,7 @@ COPY . .
 # Test plan
 # =============================================================================
 
-FROM adguard/playwright-runner:22.20--1.56.0--0 AS test-base
+FROM adguard/playwright-runner:22.23--1.56.0--0 AS test-base
 WORKDIR /workdir
 ENV PNPM_STORE_DIR=/pnpm-store
 # Signal a CI environment to vitest (see maxWorkers in vitest.config.ts) so the

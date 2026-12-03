@@ -11,6 +11,15 @@ const REGEXP_VALID_OLD_SYNTAX = /\[-(?:ext)-([a-z-_]+)=(["'])((?:(?=(\\?))\4.)*?
 const INVALID_OLD_SYNTAX_MARKER = '[-ext-';
 
 /**
+ * Regexp matching the deprecated `[-ext-xpath="..."]` syntax.
+ *
+ * The converter unescapes quotation marks, so the converted selector may
+ * contain a plain double quotation mark that never closes. Such selectors
+ * are valid old syntax and loaded before the XPath literal rules.
+ */
+export const OLD_SYNTAX_XPATH_REGEXP = /\[-ext-xpath=/;
+
+/**
  * Complex replacement function.
  * Undo quote escaping inside of an extended selector.
  *

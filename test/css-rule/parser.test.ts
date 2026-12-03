@@ -499,6 +499,14 @@ describe('parse array of css rules -- skip invalid rules', () => {
                         style: { remove: 'true' },
                     }],
                 },
+                {
+                    // a malformed :xpath() literal must not hide :remove()
+                    actual: ['div:xpath(//div[@a="x\\""]):remove()'],
+                    expected: [{
+                        selector: 'div:xpath(//div[@a="x\\""])',
+                        style: { remove: 'true' },
+                    }],
+                },
             ];
             test.each(testsInputs)('$actual', (input) => expectParsedCssRules(input));
         });
