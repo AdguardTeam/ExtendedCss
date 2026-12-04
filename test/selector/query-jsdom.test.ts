@@ -1072,6 +1072,7 @@ describe('extended pseudo-classes', () => {
     describe('is pseudo-class', () => {
         beforeEach(() => {
             document.body.innerHTML = `
+                <div id="test-is"><div><span class="test-inner"></span></div></div>
                 <div id="root" level="0">
                     <div id="parent" level="1">
                         <p id="paragraph">text</p>
@@ -1111,15 +1112,33 @@ describe('extended pseudo-classes', () => {
         describe('is - invalid selector — no fail, just skip', () => {
             const invalidSelectors = [
                 '#parent > :is(div:has(..banner))',
-                // Fixed in @asamuzakjp/nwsapi 2.3.9 — empty :is() no longer throws
+                // ExtendedCss rewrites `#test-is :is() > .test-inner` to
+                // `#test-is *:is(> .test-inner)` before the query, so the
+                // empty `:is()` itself is not exercised. `filterSelector()`
+                // rejects the rewritten selector, so the nwsapi fast path is
+                // not tried and @asamuzakjp/dom-selector 7.1.1 (jsdom 29.1.1)
+                // answers directly with zero matches. `.test-inner` is nested
+                // one level deeper under `#test-is`, so `#test-is * > .test-inner`
+                // and `#test-is *:has(> .test-inner)` would both match if the
+                // rewritten selector were read that way; the zero result shows
+                // that neither happens and the case is not vacuous.
                 '#test-is :is() > .test-inner',
-                // rest of selectors should not fail as well but there is a bug
-                // in @asamuzakjp/nwsapi (jsdom's fork of dperini/nwsapi).
-                // Original issue https://github.com/dperini/nwsapi/issues/70
-                // was fixed in nwsapi 2.2.3, but the fork still throws
-                // instead of treating invalid args as forgiving selector list.
-                // No upstream issue filed yet on https://github.com/asamuzaK/domSelector
-                // TODO: uncomment when fixed in @asamuzakjp/nwsapi
+                // Invalid arguments inside :is() are still not treated as a
+                // forgiving selector list on the pinned stack. ExtendedCss
+                // rewrites `#parent > :is(id="123") > .test-inner` to
+                // `#parent > *:is(id="123") > .test-inner` before the query,
+                // and @asamuzakjp/dom-selector 7.1.1 (jsdom 29.1.1) throws
+                // `Invalid selector ...` from `Finder.onError`; ExtendedCss
+                // wraps it as `unable to select by
+                // '#parent > *:is(id="123") > .test-inner' — Invalid selector
+                // ...`.
+                // nwsapi's own message is `'<selector>' is not a valid
+                // selector`; direct @asamuzakjp/nwsapi 2.3.9 calls throw too,
+                // as do nwsapi 2.2.3 calls.
+                // https://github.com/dperini/nwsapi/issues/70 is closed, but
+                // these invalid-argument cases still throw. No upstream issue
+                // is filed yet: https://github.com/asamuzaK/domSelector
+                // TODO: uncomment when fixed in @asamuzakjp/dom-selector
                 // '#parent > :is(id="123") > .test-inner',
                 // '#parent > :is(..banner) > .test-inner',
             ];
@@ -1924,8 +1943,9 @@ describe('check invalid selectors', () => {
             '#parent > :not(id="123") > .test-inner',
             '#parent > :not(..banner) > .test-inner',
         ];
-        // Some selectors are caught by ExtendedCss parser ('is not a valid selector'),
-        // others by jsdom 29 nwsapi ('unable to select'); match either
+        // Some selectors are caught by the ExtendedCss parser ('is not a valid
+        // selector'), others by the ExtendedCss query wrapper, which prefixes
+        // the underlying message with 'unable to select by'; match either.
         const error = /is not a valid selector|unable to select/;
         test.each(invalidInputs)('%s', (selector) => expectToThrowInput({ selector, error }));
 
@@ -1964,8 +1984,9 @@ describe('check invalid selectors', () => {
             ':last-last-child',
             ':only-last-child',
         ];
-        // jsdom 29 nwsapi uses 'Unknown pseudo-class' instead of
-        // 'unknown pseudo-class selector'; match the common wrapper
+        // @asamuzakjp/dom-selector (jsdom 29) reports 'Unknown pseudo-class',
+        // while nwsapi's own text is 'unknown pseudo-class selector'.
+        // ExtendedCss wraps both in 'unable to select by', so match the wrapper.
         const error = 'unable to select';
         test.each(unknownPseudoInputs)('%s', (selector) => expectToThrowInput({ selector, error }));
     });
