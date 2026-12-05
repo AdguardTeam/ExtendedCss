@@ -1,8 +1,15 @@
+import fs from 'node:fs';
 import path from 'node:path';
 
 import { chromium, type Page } from 'playwright';
 
-import { assertDistReady, DIST_PATH } from './utils';
+import {
+    assertDistReady,
+    createFixture,
+    getInstalledDistPath,
+    packAndInstallPackage,
+    removeFixture,
+} from './utils';
 
 /**
  * Result of the in-page IIFE smoke test.
@@ -30,30 +37,20 @@ interface IIFESmokeResult {
 }
 
 /**
- * HTML document used by the IIFE smoke test.
- */
-const TEST_PAGE_HTML = `<!doctype html>
-<html>
-    <head></head>
-    <body>
-        <div id="banner">ads</div>
-        <div id="content">normal content</div>
-    </body>
-</html>`;
-
-/**
  * Loads one IIFE file through a script tag and runs the smoke test in the page.
  *
  * @param page Playwright page.
+ * @param pageHtml HTML content for the test page.
  * @param scriptPath Absolute path to the IIFE file.
  *
  * @returns The smoke test result.
  */
 const runIifePageCheck = async (
     page: Page,
+    pageHtml: string,
     scriptPath: string,
 ): Promise<IIFESmokeResult> => {
-    await page.setContent(TEST_PAGE_HTML);
+    await page.setContent(pageHtml);
     await page.addScriptTag({ path: scriptPath });
 
     return page.evaluate((): IIFESmokeResult => {
@@ -105,41 +102,60 @@ const runIifePageCheck = async (
 /**
  * Runs the IIFE consumer fixture in Playwright.
  *
- * The fixture loads `extended-css.js` and `extended-css.min.js` with an HTML
- * script tag. It checks the global `ExtendedCss`, `ExtendedCss.query()`, and
- * the style that an extended selector applies.
+ * The fixture installs the packed tarball and loads `extended-css.js` and
+ * `extended-css.min.js` from the installed package with an HTML script tag.
+ * It checks the global `ExtendedCss`, `ExtendedCss.query()`, and the style
+ * that an extended selector applies.
  */
 export const runIifeConsumer = async (): Promise<void> => {
     assertDistReady();
 
-    const browser = await chromium.launch({ headless: true });
+    const fixtureDir = createFixture('iife');
 
     try {
-        for (const fileName of ['extended-css.js', 'extended-css.min.js']) {
-            const page = await browser.newPage();
+        packAndInstallPackage(fixtureDir);
 
-            try {
-                const result = await runIifePageCheck(page, path.join(DIST_PATH, fileName));
+        const installedDistPath = getInstalledDistPath(fixtureDir);
+        const pageHtml = fs.readFileSync(path.join(fixtureDir, 'page.html'), 'utf8');
+        const browser = await chromium.launch({ headless: true });
 
-                if (!result.hasGlobal) {
-                    throw new Error(`The IIFE file "${fileName}" did not create a global ExtendedCss.`);
+        try {
+            for (const fileName of ['extended-css.js', 'extended-css.min.js']) {
+                const scriptPath = path.join(installedDistPath, fileName);
+                if (!fs.existsSync(scriptPath)) {
+                    throw new Error(`The installed package does not contain "dist/${fileName}".`);
                 }
-                if (result.queryCount !== 1) {
-                    throw new Error(`ExtendedCss.query() returned ${result.queryCount} elements for "${fileName}".`);
+
+                const page = await browser.newPage();
+
+                try {
+                    const result = await runIifePageCheck(page, pageHtml, scriptPath);
+
+                    if (!result.hasGlobal) {
+                        throw new Error(`The IIFE file "${fileName}" did not create a global ExtendedCss.`);
+                    }
+                    if (result.queryCount !== 1) {
+                        throw new Error(
+                            `ExtendedCss.query() returned ${result.queryCount} elements `
+                            + `for "${fileName}".`,
+                        );
+                    }
+                    if (result.displayValue !== 'none' || result.displayPriority !== 'important') {
+                        throw new Error(
+                            `The extended selector was not applied by "${fileName}": `
+                            + `display=${result.displayValue}, priority=${result.displayPriority}.`,
+                        );
+                    }
+                } finally {
+                    await page.close();
                 }
-                if (result.displayValue !== 'none' || result.displayPriority !== 'important') {
-                    throw new Error(
-                        `The extended selector was not applied by "${fileName}": `
-                        + `display=${result.displayValue}, priority=${result.displayPriority}.`,
-                    );
-                }
-            } finally {
-                await page.close();
             }
-        }
 
-        console.log('[consumers] IIFE files created the global and applied an extended selector.');
+            console.log('[consumers] Installed IIFE files created the global and applied a selector.');
+        } finally {
+            await browser.close();
+        }
     } finally {
-        await browser.close();
+        removeFixture(fixtureDir);
     }
 };
