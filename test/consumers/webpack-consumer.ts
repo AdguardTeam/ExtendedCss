@@ -64,7 +64,7 @@ const runWebpackBuild = (fixtureDir: string, entryName: string, outputName: stri
  * applies an extended selector and checks the resulting style.
  */
 export const runWebpackConsumer = async (): Promise<void> => {
-    const fixtureDir = createFixture('webpack');
+    const fixtureDir = createFixture('webpack', ['run-bundle.cjs']);
 
     try {
         packAndInstallPackage(fixtureDir);

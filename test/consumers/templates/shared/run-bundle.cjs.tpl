@@ -3,9 +3,14 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 
-const { JSDOM } = require('jsdom');
-
 const bundlePath = path.resolve(process.argv[2]);
+const jsdomPath = path.resolve(process.argv[3]);
+const expectedVersion = process.argv[4];
+
+// Load jsdom by absolute path. The harness must not resolve modules from the
+// repository `node_modules`, so a bundle that keeps a bare import of a dev
+// dependency external fails as it would for a real consumer.
+const { JSDOM } = require(jsdomPath);
 
 const dom = new JSDOM(
     `<!doctype html>
@@ -46,6 +51,16 @@ assert.equal(
     'The bundle must export EXTENDED_CSS_VERSION.',
 );
 assert.ok(bundle.EXTENDED_CSS_VERSION.length > 0, 'EXTENDED_CSS_VERSION must not be empty.');
+assert.notEqual(
+    bundle.EXTENDED_CSS_VERSION,
+    '__EXTENDED_CSS_VERSION__',
+    'The build must replace the version placeholder.',
+);
+assert.equal(
+    bundle.EXTENDED_CSS_VERSION,
+    expectedVersion,
+    'The bundle version must match the build version.',
+);
 
 const extendedCss = new bundle.ExtendedCss({
     styleSheet: '#banner:contains(ads) { display: none !important; }',

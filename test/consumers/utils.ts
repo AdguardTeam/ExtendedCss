@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import { getBuildVersion } from '../../tools/build-version';
+
 /**
  * Absolute path to the repository root.
  */
@@ -19,13 +21,18 @@ export const DIST_PATH = path.join(REPO_ROOT, 'dist');
 const TEMPLATES_PATH = path.join(__dirname, 'templates');
 
 /**
- * Version that is stamped into the temporary package before packing.
- *
- * `package.json` in the repository has no version: CI provides one for
- * release builds. `npm pack` needs a version, so the consumer tests add
- * this placeholder version to the temporary copy only.
+ * Directory that contains templates shared by more than one fixture.
  */
-const CONSUMER_PACKAGE_VERSION = '0.0.0-consumer-test';
+const SHARED_TEMPLATES_PATH = path.join(TEMPLATES_PATH, 'shared');
+
+/**
+ * Local-only top-level directories that are not copied to the `npm pack`
+ * staging directory.
+ *
+ * `node_modules` is not part of the published package. `.git` and `.sdd`
+ * hold local data only.
+ */
+const STAGING_EXCLUDED_DIRECTORIES = new Set(['.git', '.sdd', 'node_modules']);
 
 /**
  * Files that every published package must contain.
@@ -40,16 +47,6 @@ export const REQUIRED_DIST_FILES = [
     'types/src/index.d.ts',
     'types/src/version.d.ts',
 ];
-
-/**
- * Options for {@link runCommand}.
- */
-interface IRunCommandOptions {
-    /**
-     * Extra environment variables for the child process.
-     */
-    env?: NodeJS.ProcessEnv;
-}
 
 /**
  * Throws when the `dist` directory or one of its public files is missing.
@@ -142,7 +139,6 @@ export const assertPackageTargets = (): void => {
  * @param command Executable to run.
  * @param args Command arguments.
  * @param cwd Working directory for the command.
- * @param options Extra command options.
  *
  * @returns Standard output of the command.
  *
@@ -152,7 +148,6 @@ export const runCommand = (
     command: string,
     args: string[],
     cwd: string,
-    options: IRunCommandOptions = {},
 ): string => {
     console.log(`[consumers] Running "${command} ${args.join(' ')}" in ${cwd}`);
 
@@ -160,10 +155,6 @@ export const runCommand = (
         return execFileSync(command, args, {
             cwd,
             encoding: 'utf8',
-            env: {
-                ...process.env,
-                ...options.env,
-            },
             stdio: ['ignore', 'pipe', 'pipe'],
         });
     } catch (error: unknown) {
@@ -207,6 +198,20 @@ const copyTemplateDirectory = (source: string, destination: string): void => {
 };
 
 /**
+ * Copies one named shared template into a fixture directory.
+ *
+ * @param fixtureDir Fixture directory.
+ * @param templateName File name without the `.tpl` extension, for example
+ * `run-bundle.cjs`.
+ */
+const copySharedTemplate = (fixtureDir: string, templateName: string): void => {
+    fs.copyFileSync(
+        path.join(SHARED_TEMPLATES_PATH, `${templateName}.tpl`),
+        path.join(fixtureDir, templateName),
+    );
+};
+
+/**
  * Writes a minimal `package.json` for a consumer fixture.
  *
  * @param fixtureDir Fixture directory.
@@ -229,13 +234,18 @@ const writeFixturePackageJson = (fixtureDir: string, name: string): void => {
  * Creates a temporary consumer fixture from a template.
  *
  * @param name Template name, for example `typescript`.
+ * @param sharedTemplates Shared template file names without the `.tpl`
+ * extension. The function copies each one into the fixture directory.
  *
  * @returns Absolute path to the fixture directory.
  */
-export const createFixture = (name: string): string => {
+export const createFixture = (name: string, sharedTemplates: string[] = []): string => {
     const fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), `extended-css-consumer-${name}-`));
 
     copyTemplateDirectory(path.join(TEMPLATES_PATH, name), fixtureDir);
+    for (const sharedTemplate of sharedTemplates) {
+        copySharedTemplate(fixtureDir, sharedTemplate);
+    }
     writeFixturePackageJson(fixtureDir, name);
 
     return fixtureDir;
@@ -251,11 +261,38 @@ export const removeFixture = (fixtureDir: string): void => {
 };
 
 /**
+ * Copies the repository tree to a staging directory for `npm pack`.
+ *
+ * The copy keeps `dist` and every package file, so `npm pack` applies the
+ * package `files` field and ignore rules as it does for a real publish.
+ * Local-only top-level directories are excluded.
+ *
+ * @param stagingDir Staging directory.
+ */
+const copyRepositoryToStaging = (stagingDir: string): void => {
+    fs.cpSync(REPO_ROOT, stagingDir, {
+        recursive: true,
+        filter: (sourcePath) => {
+            const relativePath = path.relative(REPO_ROOT, sourcePath);
+            if (!relativePath) {
+                return true;
+            }
+
+            const topLevelDirectory = relativePath.split(path.sep)[0] ?? '';
+
+            return !STAGING_EXCLUDED_DIRECTORIES.has(topLevelDirectory);
+        },
+    });
+};
+
+/**
  * Packs the repository and installs the tarball into a fixture.
  *
- * The repository is copied to a temporary staging directory, a test version
- * is stamped into the copied `package.json`, and `npm pack` runs there. The
- * fixture then installs the tarball with `npm install`.
+ * The repository tree is copied to a temporary staging directory, and
+ * `npm pack` runs in that copy, so the package `files` and ignore rules
+ * apply. When `package.json` has no version, the build version is stamped
+ * into the copy only. The fixture then installs the tarball with
+ * `npm install`.
  *
  * @param fixtureDir Fixture directory.
  *
@@ -267,13 +304,17 @@ export const packAndInstallPackage = (fixtureDir: string): string => {
     const stagingDir = fs.mkdtempSync(path.join(os.tmpdir(), 'extended-css-pack-'));
 
     try {
-        const packageJsonPath = path.join(stagingDir, 'package.json');
-        fs.copyFileSync(path.join(REPO_ROOT, 'package.json'), packageJsonPath);
-        fs.cpSync(DIST_PATH, path.join(stagingDir, 'dist'), { recursive: true });
+        copyRepositoryToStaging(stagingDir);
 
-        const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, 'utf8')) as Record<string, unknown>;
-        packageJson.version = CONSUMER_PACKAGE_VERSION;
-        fs.writeFileSync(packageJsonPath, `${JSON.stringify(packageJson, null, 4)}\n`);
+        const packageJsonPath = path.join(stagingDir, 'package.json');
+        const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, 'utf8')) as {
+            version?: string;
+        };
+
+        if (!packageJson.version) {
+            packageJson.version = getBuildVersion();
+            fs.writeFileSync(packageJsonPath, `${JSON.stringify(packageJson, null, 4)}\n`);
+        }
 
         runCommand(
             'npm',
@@ -324,10 +365,46 @@ export const getTscPath = (): string => {
 };
 
 /**
+ * Returns the absolute path to the `jsdom` entry point.
+ *
+ * The consumer harness gets this path as an argument. This lets the harness
+ * load jsdom without `NODE_PATH` and without access to the repository's
+ * `node_modules` directory.
+ *
+ * @returns Absolute path to the `jsdom` entry point.
+ */
+export const getJsdomPath = (): string => require.resolve('jsdom');
+
+/**
+ * Returns the path to the package installed in a fixture.
+ *
+ * @param fixtureDir Fixture directory.
+ *
+ * @returns Absolute path to the installed package directory.
+ */
+export const getInstalledPackagePath = (fixtureDir: string): string => (
+    path.join(fixtureDir, 'node_modules', '@adguard', 'extended-css')
+);
+
+/**
+ * Returns the path to the `dist` directory of the package installed in a
+ * fixture.
+ *
+ * @param fixtureDir Fixture directory.
+ *
+ * @returns Absolute path to the installed `dist` directory.
+ */
+export const getInstalledDistPath = (fixtureDir: string): string => (
+    path.join(getInstalledPackagePath(fixtureDir), 'dist')
+);
+
+/**
  * Runs the shared Node.js smoke test for a CommonJS bundle.
  *
  * The bundle must export `ExtendedCss` and `EXTENDED_CSS_VERSION`. The
- * script applies an extended selector in jsdom and checks the style.
+ * script applies an extended selector in jsdom and checks the style. The
+ * harness loads jsdom by absolute path, so the run does not resolve modules
+ * from the repository `node_modules` directory.
  *
  * @param fixtureDir Fixture directory.
  * @param bundleName Bundle file name inside the fixture directory.
@@ -338,12 +415,9 @@ export const runBundleSmokeTest = (fixtureDir: string, bundleName: string): void
         [
             path.join(fixtureDir, 'run-bundle.cjs'),
             path.join(fixtureDir, bundleName),
+            getJsdomPath(),
+            getBuildVersion(),
         ],
         fixtureDir,
-        {
-            env: {
-                NODE_PATH: path.join(REPO_ROOT, 'node_modules'),
-            },
-        },
     );
 };

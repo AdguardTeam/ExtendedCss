@@ -18,7 +18,7 @@ import {
  * selector and checks the resulting style.
  */
 export const runRollupConsumer = async (): Promise<void> => {
-    const fixtureDir = createFixture('rollup');
+    const fixtureDir = createFixture('rollup', ['run-bundle.cjs']);
 
     try {
         packAndInstallPackage(fixtureDir);
