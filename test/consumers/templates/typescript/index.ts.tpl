@@ -33,12 +33,16 @@ const version: string = EXTENDED_CSS_VERSION;
 const subpathVersion: string = VERSION_FROM_SUBPATH;
 
 /**
- * The package exports named values, not a default export. This line must
- * fail to compile: the `@ts-expect-error` comment turns that failure into a
- * check that the named API is the real API.
+ * `true` only when the package module namespace has a `default` key.
+ *
+ * The package exports named values, not a default export. The assignment
+ * below fails to compile when the namespace gains a `default` export.
  */
-// @ts-expect-error The package has no default export.
-const defaultImport: never = ExtendedCss.default;
+type ModuleHasDefaultExport = 'default' extends keyof typeof import('@adguard/extended-css')
+    ? true
+    : false;
+
+const moduleHasDefaultExport: ModuleHasDefaultExport = false;
 
 // @ts-expect-error `styleSheet` must be a string.
 const invalidConfiguration: ExtCssConfiguration = { styleSheet: 1 };
@@ -47,11 +51,11 @@ export {
     affectedElementIsAny,
     configuration,
     configurationIsAny,
-    defaultImport,
     elements,
     extendedCss,
     extendedCssIsAny,
     invalidConfiguration,
+    moduleHasDefaultExport,
     subpathVersion,
     subpathVersionIsAny,
     validation,
