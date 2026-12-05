@@ -40,7 +40,7 @@ jobs:
 
       - name: Local test via Docker
         # Runs the Vitest unit and Playwright browser projects (`pnpm test
-        # local`). BrowserStack cross-browser tests run in the next step.
+        # local`). BrowserStack cross-browser tests run in a later step.
         run: DOCKER_BUILDKIT=1 docker build --progress plain --target local-test-output .
 
       - name: Consumer test via Docker
