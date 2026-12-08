@@ -3,3 +3,8 @@
 minimumReleaseAge: 10080
 minimumReleaseAgeExclude:
   - '@adguard/*'
+
+# No dependency in the lockfile has an install, preinstall, or
+# postinstall script. The root `prepare` script is not a dependency
+# build, and the Docker dependency stages use `--ignore-scripts`.
+allowBuilds: {}
