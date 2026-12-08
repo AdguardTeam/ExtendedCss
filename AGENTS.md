@@ -51,6 +51,7 @@ by AdGuard products and other ad-blocking tools.
 ```text
 ├── .github/workflows/          # GitHub Actions CI/CD
 │   ├── ci.yml                  # Lint, test, build on PRs and master
+│   ├── cleanup-merged-branch.yml # Delete merged PR head branches (keep-list)
 │   ├── deploy-pages.yml        # Deploy dist/ to GitHub Pages on tag
 │   ├── mirror.yml              # Mirror to public AdguardTeam/ExtendedCss
 │   ├── prepare-release.yml     # Open release PR for a given tag
