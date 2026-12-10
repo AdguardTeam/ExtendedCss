@@ -1051,7 +1051,10 @@ describe('extended pseudo-classes', () => {
                 // old syntax
                 { actual: 'div[-ext-has="> #child"]', expected: 'div#parent' },
                 // subsequent sibling after child combinator in arg
-                // on the pinned stack (jsdom 29.1.1 + @asamuzakjp/dom-selector 7.1.1)
+                // Regression guard from AG-53486: nwsapi 2.2.23 returned 0 here for
+                // `:scope > p ~ div #innerParagraph`. On the pinned stack `filterSelector()`
+                // rejects that selector (descendant combinator), so the nwsapi fast path is
+                // skipped and @asamuzakjp/dom-selector answers directly.
                 { actual: ':has(> p ~ div #innerParagraph)', expected: 'div#parent' },
             ];
             test.each(successInputs)('%s', (input) => expectSuccessInput(input));
