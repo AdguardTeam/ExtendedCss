@@ -1051,7 +1051,7 @@ describe('extended pseudo-classes', () => {
                 // old syntax
                 { actual: 'div[-ext-has="> #child"]', expected: 'div#parent' },
                 // subsequent sibling after child combinator in arg
-                // fixed in @asamuzakjp/nwsapi 2.3.9 (was broken in nwsapi 2.2.23)
+                // on the pinned stack (jsdom 29.1.1 + @asamuzakjp/dom-selector 7.1.1)
                 { actual: ':has(> p ~ div #innerParagraph)', expected: 'div#parent' },
             ];
             test.each(successInputs)('%s', (input) => expectSuccessInput(input));
