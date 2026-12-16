@@ -9,7 +9,6 @@ RUN --mount=type=cache,target=/pnpm-store,id=extended-css-pnpm \
     --mount=type=bind,source=package.json,target=package.json \
     --mount=type=bind,source=pnpm-lock.yaml,target=pnpm-lock.yaml \
     --mount=type=bind,source=pnpm-workspace.yaml,target=pnpm-workspace.yaml \
-    --mount=type=bind,source=.npmrc,target=.npmrc \
     pnpm install --frozen-lockfile --ignore-scripts
 
 FROM base AS source-deps
@@ -32,7 +31,6 @@ RUN --mount=type=cache,target=/pnpm-store,id=extended-css-pnpm \
     --mount=type=bind,source=package.json,target=package.json \
     --mount=type=bind,source=pnpm-lock.yaml,target=pnpm-lock.yaml \
     --mount=type=bind,source=pnpm-workspace.yaml,target=pnpm-workspace.yaml \
-    --mount=type=bind,source=.npmrc,target=.npmrc \
     pnpm install --frozen-lockfile --ignore-scripts
 
 # Shared source bootstrap for all test stages: dependencies plus the full

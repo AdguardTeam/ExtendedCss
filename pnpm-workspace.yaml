@@ -4,7 +4,15 @@ minimumReleaseAge: 10080
 minimumReleaseAgeExclude:
   - '@adguard/*'
 
-# No dependency in the lockfile has an install, preinstall, or
-# postinstall script. The root `prepare` script is not a dependency
-# build, and the Docker dependency stages use `--ignore-scripts`.
-allowBuilds: {}
+# Keep a flat node_modules layout. pnpm 12 ignores `node-linker` in
+# `.npmrc`, so it must be configured here.
+nodeLinker: hoisted
+
+# The only dependency with an install script is the optional macOS-only
+# `fsevents` package (`node-gyp rebuild`). Deny its build so installs do
+# not fail `strictDepBuilds` on macOS; the package ships a prebuilt
+# binary and does not need to be rebuilt. The root `prepare` script is
+# not a dependency build, and the Docker dependency stages use
+# `--ignore-scripts`.
+allowBuilds:
+  fsevents: false
