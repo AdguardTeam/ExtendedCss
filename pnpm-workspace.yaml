@@ -8,11 +8,10 @@ minimumReleaseAgeExclude:
 # `.npmrc`, so it must be configured here.
 nodeLinker: hoisted
 
-# The only dependency with an install script is the optional macOS-only
-# `fsevents` package (`node-gyp rebuild`). Deny its build so installs do
-# not fail `strictDepBuilds` on macOS; the package ships a prebuilt
-# binary and does not need to be rebuilt. The root `prepare` script is
-# not a dependency build, and the Docker dependency stages use
-# `--ignore-scripts`.
-allowBuilds:
-  fsevents: false
+# No dependency in the lockfile has a preinstall, install, or
+# postinstall script, or a binding.gyp/.hooks build trigger. The
+# optional macOS-only `fsevents` package ships a prebuilt binary and
+# has no lifecycle script in its published tarball. The root `prepare`
+# script is not a dependency build, and the Docker dependency stages
+# use `--ignore-scripts`.
+allowBuilds: {}
