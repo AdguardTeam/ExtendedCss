@@ -28,13 +28,13 @@
 | Tool    | Version           | Notes                            |
 | ------- | ----------------- | -------------------------------- |
 | Node.js | >= 22.23.5        | Required by development tooling  |
-| pnpm    | >=10.33.4 and <11 | Installed via corepack or npm    |
+| pnpm    | >=12.26.0 and <13 | Installed via corepack or npm    |
 
 Verify your setup:
 
 ```bash
 node --version   # must be 22.23.5 or higher
-pnpm --version   # must be >=10.33.4 and <11
+pnpm --version   # must be >=12.26.0 and <13
 ```
 
 No other system-level tools are required for local

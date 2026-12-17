@@ -1,5 +1,5 @@
 # Base for build plan (node-ssh)
-FROM adguard/node-ssh:22.23--0 AS base
+FROM adguard/node-ssh:22.23--1 AS base
 WORKDIR /workdir
 ENV PNPM_STORE_DIR=/pnpm-store
 
@@ -9,7 +9,6 @@ RUN --mount=type=cache,target=/pnpm-store,id=extended-css-pnpm \
     --mount=type=bind,source=package.json,target=package.json \
     --mount=type=bind,source=pnpm-lock.yaml,target=pnpm-lock.yaml \
     --mount=type=bind,source=pnpm-workspace.yaml,target=pnpm-workspace.yaml \
-    --mount=type=bind,source=.npmrc,target=.npmrc \
     pnpm install --frozen-lockfile --ignore-scripts
 
 FROM base AS source-deps
@@ -20,7 +19,7 @@ COPY . .
 # Test plan
 # =============================================================================
 
-FROM adguard/playwright-runner:22.23--1.56.0--0 AS test-base
+FROM adguard/playwright-runner:22.23--1.56.0--2 AS test-base
 WORKDIR /workdir
 ENV PNPM_STORE_DIR=/pnpm-store
 # Signal a CI environment to vitest (see maxWorkers in vitest.config.ts) so the
@@ -32,7 +31,6 @@ RUN --mount=type=cache,target=/pnpm-store,id=extended-css-pnpm \
     --mount=type=bind,source=package.json,target=package.json \
     --mount=type=bind,source=pnpm-lock.yaml,target=pnpm-lock.yaml \
     --mount=type=bind,source=pnpm-workspace.yaml,target=pnpm-workspace.yaml \
-    --mount=type=bind,source=.npmrc,target=.npmrc \
     pnpm install --frozen-lockfile --ignore-scripts
 
 # Shared source bootstrap for all test stages: dependencies plus the full

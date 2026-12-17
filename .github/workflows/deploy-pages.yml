@@ -21,7 +21,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  PNPM_VERSION: 10.33.4
+  PNPM_VERSION: 12.26.0
 
 jobs:
   deploy:

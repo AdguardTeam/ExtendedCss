@@ -3,3 +3,15 @@
 minimumReleaseAge: 10080
 minimumReleaseAgeExclude:
   - '@adguard/*'
+
+# Keep a flat node_modules layout. pnpm 12 ignores `node-linker` in
+# `.npmrc`, so it must be configured here.
+nodeLinker: hoisted
+
+# No dependency in the lockfile has a preinstall, install, or
+# postinstall script, or a binding.gyp/.hooks build trigger. The
+# optional macOS-only `fsevents` package ships a prebuilt binary and
+# has no lifecycle script in its published tarball. The root `prepare`
+# script is not a dependency build, and the Docker dependency stages
+# use `--ignore-scripts`.
+allowBuilds: {}
