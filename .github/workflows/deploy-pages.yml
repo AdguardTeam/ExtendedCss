@@ -1,8 +1,7 @@
 name: Deploy ExtendedCSS to GitHub Pages
 
 description: >-
-  Builds dist/ on a release tag and deploys it to GitHub Pages, then posts
-  the deploy result to Slack via the org's SlackKit action.
+  Builds dist/ on a release tag and deploys it to GitHub Pages.
 
 on:
   push:
@@ -11,15 +10,15 @@ on:
 
 # Least-privilege GITHUB_TOKEN scope. The default (inherited by every job)
 # is read-only; the deploy job widens this locally to `pages`/`id-token` for
-# the Pages API. The notify job also grants `id-token: write` so the Slack
-# action can authenticate with SlackKit through GitHub OIDC.
+# the Pages API.
 permissions:
   contents: read
 
-# Cancel an in-progress deploy for the same tag when it is re-pushed.
+# Serialize deployments for the same tag; never cancel a Pages deployment
+# in progress.
 concurrency:
   group: deploy-pages-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   PNPM_VERSION: 10.33.4
@@ -27,7 +26,11 @@ env:
 jobs:
   deploy:
     name: Build and deploy to GitHub Pages
+    # This workflow is mirrored into the public repo and must run only there:
+    # the private repo has no GitHub Pages site.
+    if: github.repository == 'AdguardTeam/ExtendedCss'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       pages: write
@@ -38,6 +41,20 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+
+      # deploy-pages rejects deployments when the Pages site still builds from
+      # a legacy source branch; the workflow cannot switch the source itself,
+      # so fail with an actionable message instead of an opaque deploy error.
+      - name: Verify Pages source is GitHub Actions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          build_type=$(gh api "repos/${GITHUB_REPOSITORY}/pages" --jq .build_type)
+          if [ "$build_type" != "workflow" ]; then
+            echo "::error::GitHub Pages source is '${build_type}'; set Settings -> Pages -> Source to 'GitHub Actions' before deploying"
+            exit 1
+          fi
 
       - name: Setup Node.js
         uses: actions/setup-node@v6
@@ -73,24 +90,3 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
-
-  notify:
-    name: Notify on deploy
-    needs: deploy
-    if: ${{ always() }}
-    runs-on: team-extensions
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - name: Send Slack notification
-        uses: AdGuardSoftwareLimited/actions/actions/slack@master
-        with:
-          channel: '#adguard-extension-vcs'
-          color: ${{ needs.deploy.result == 'success' && 'good' || 'danger' }}
-          message: >-
-            :${{ needs.deploy.result == 'success' && 'white_check_mark' || 'x' }}:
-            *AdGuard ExtendedCss* GitHub Pages deployment
-            ${{ needs.deploy.result == 'success' && 'succeeded' || 'failed' }}
-            for `${{ github.ref_name }}` —
-            <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|view run>
