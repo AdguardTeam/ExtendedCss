@@ -29,7 +29,7 @@ jobs:
     # This workflow is mirrored into the public repo and must run only there:
     # the private repo has no GitHub Pages site.
     if: github.repository == 'AdguardTeam/ExtendedCss'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
