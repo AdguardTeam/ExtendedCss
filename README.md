@@ -68,13 +68,13 @@ styles with non-standard CSS properties.
 
     In AdGuard Browser Extension, `@media` is the only at-rule supported in
     `#$#` rules, and it can contain only one style rule. CSS comments are not
-    supported there either.
+    supported there either, except in the media query itself.
 
     `@media` does not work in rules with the `#$?#` marker. It also does not
     work in `#$#` rules that AdGuard passes to ExtendedCss, e.g. rules with
     `:contains()` or with the `remove` pseudo-property. `:has()`, `:is()`, and
-    `:not()` work inside `@media` if the browser supports them natively and the
-    rule has no other extended selectors.
+    `:not()` work inside `@media` only if the browser supports `:has()` natively
+    and the rule has no other extended selectors.
 
 2. Individual pseudo-classes may have their own limitations:
 
