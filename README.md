@@ -55,7 +55,17 @@ styles with non-standard CSS properties.
 ### <a name="extended-css-limitations"></a> Limitations
 
 1. CSS [comments](https://developer.mozilla.org/en-US/docs/Web/CSS/Comments) and
-    [at-rules](https://developer.mozilla.org/en-US/docs/Web/CSS/At-rule) are not supported.
+    [at-rules](https://developer.mozilla.org/en-US/docs/Web/CSS/At-rule) are not supported in styles processed by
+    ExtendedCss.
+
+    The `@media` at-rule works in native AdGuard CSS rules (`#$#`), which do not use ExtendedCss:
+
+    ```css
+    example.com#$#@media (min-width: 600px) { p { color: red } }
+    ```
+
+    Rules with the `#$?#` marker are processed by ExtendedCss, so `@media` does not work in them. The same applies to
+    `#$#` rules that contain extended selectors, e.g. `:contains()`, or the `remove` pseudo-property.
 
 2. Specific pseudo-class may have its own limitations:
 
