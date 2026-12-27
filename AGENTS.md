@@ -49,6 +49,7 @@ by AdGuard products and other ad-blocking tools.
 ## Project Structure
 
 ```text
+├── .github/CODEOWNERS          # Extensions team owns the whole repository
 ├── .github/workflows/          # GitHub Actions CI/CD
 │   ├── ci.yml                  # Lint, test, build on PRs and master
 │   ├── cleanup-merged-branch.yml # Delete merged PR head branches (keep-list)

@@ -44,10 +44,10 @@ styles with non-standard CSS properties.
 
 ## Extended capabilities
 
-> Some pseudo-classes does not require a selector before them. Still adding a [universal
+> Some pseudo-classes do not require a selector before them. Still adding a [universal
 > selector](https://www.w3.org/TR/selectors-4/#the-universal-selector) `*` makes an extended selector easier to read,
 > even though it has no effect on the matching behavior. So the selector `#block :has(> .inner)` works exactly like
-> `#block *:has(> .inner)` but second one is more obvious.
+> `#block *:has(> .inner)` but the second one is more obvious.
 
 > Pseudo-class names are case-insensitive, e.g. `:HAS()` works as `:has()`. Still the lower-case names are used
 > commonly.
@@ -55,15 +55,38 @@ styles with non-standard CSS properties.
 ### <a name="extended-css-limitations"></a> Limitations
 
 1. CSS [comments](https://developer.mozilla.org/en-US/docs/Web/CSS/Comments) and
-    [at-rules](https://developer.mozilla.org/en-US/docs/Web/CSS/At-rule) are not supported.
+    [at-rules](https://developer.mozilla.org/en-US/docs/Web/CSS/At-rule) are
+    not supported in styles processed by ExtendedCss.
 
-2. Specific pseudo-class may have its own limitations:
+    The `@media` at-rule works in [AdGuard CSS
+    rules](https://adguard.com/kb/general/ad-filtering/create-own-filters/#cosmetic-css-rules)
+    (`#$#`) that the browser applies natively, without ExtendedCss:
 
-[`:has()`](#extended-css-has-limitations), [`:xpath()`](#extended-css-xpath-limitations),
-[`:nth-ancestor()`](#extended-css-nth-ancestor-limitations), [`:upward()`](#extended-css-upward-limitations),
-[`:is()`](#extended-css-is-limitations), [`:not()`](#extended-css-not-limitations),
-[`:remove()`](#extended-css-remove-limitations), [`:remove-attr()`](#extended-css-remove-attr-limitations), and
-[`:remove-class()`](#extended-css-remove-class-limitations).
+    ```css
+    example.com#$#@media (min-width: 600px) { p { color: red } }
+    ```
+
+    In AdGuard Browser Extension, `@media` is the only at-rule supported in
+    `#$#` rules, and it can contain only one style rule. CSS comments are not
+    supported there either, except in the media query itself.
+
+    `@media` does not work in rules with the `#$?#` marker. It also does not
+    work in `#$#` rules that AdGuard passes to ExtendedCss, e.g. rules with
+    `:contains()` or with the `remove` pseudo-property. `:has()`, `:is()`, and
+    `:not()` work inside `@media` only if the browser supports `:has()` natively
+    and the rule has no other extended selectors.
+
+2. Individual pseudo-classes may have their own limitations:
+
+    [`:has()`](#extended-css-has-limitations),
+    [`:xpath()`](#extended-css-xpath-limitations),
+    [`:nth-ancestor()`](#extended-css-nth-ancestor-limitations),
+    [`:upward()`](#extended-css-upward-limitations),
+    [`:is()`](#extended-css-is-limitations),
+    [`:not()`](#extended-css-not-limitations),
+    [`:remove()`](#extended-css-remove-limitations),
+    [`:remove-attr()`](#extended-css-remove-attr-limitations), and
+    [`:remove-class()`](#extended-css-remove-class-limitations).
 
 ### <a name="extended-css-has"></a> Pseudo-class `:has()`
 
@@ -160,7 +183,7 @@ argument.
 
 ```html
 <!-- HTML code -->
-<div>Not selected</div>
+<div>Selected</div>
 <div>Selected</div>
 <span>Not selected</span>
 <p class="banner">general sibling</p>
@@ -744,8 +767,10 @@ selectors are skipped and the pseudo-class deals with valid ones with no error t
 </div>
 ```
 
-Due to limitations `:is(*:not([class]) > .banner)'` does not work
-but `:is(*:not([class]):has(> .banner))` can be used instead of it to select the element `div#target2`:
+`:is(*:not([class]) > .banner)` selects the element `p.banner`, and
+`:is(*:not([class]):has(> .banner))` selects its parent, the element
+`div#target2`. Due to the limitation on complex selectors with extended
+pseudo-classes, `:is(*:contains(inner) > .banner)` does not select anything:
 
 ```html
 <!-- HTML code -->
@@ -881,11 +906,6 @@ interacting with JavaScript directly, you can use a special `debug` style proper
 property, it enables the debugging mode either for a single selector or for all selectors, depending on the `debug`
 value.
 
-Sometimes, you might need to check the performance of a given selector or a stylesheet. In order to do it without
-interacting with JavaScript directly, you can use a special `debug` style property. When `ExtendedCss` meets this
-property, it enables the debugging mode either for a single selector or for all selectors, depending on the `debug`
-value.
-
 Open the browser console while on a web page to see the timing statistics for selector(s) that were applied there.
 Debugging mode displays the following stats as object where each of the debugged selectors are keys, and value is an
 object with such properties:
@@ -893,7 +913,7 @@ object with such properties:
 #### Always printed
 
 - `selectorParsed` — text of eventually parsed selector
-- `timings` — list of DOM nodes matched by the selector
+- `timings` — timing statistics for the selector:
     - `appliesCount` — total number of times that the selector has been applied on the page
     - `appliesTimings` — time that it took to apply the selector on the page, for each of the instances that it has
         been applied (in milliseconds)
@@ -903,11 +923,13 @@ object with such properties:
 
 #### Printed only for remove pseudos
 
-- `removed` — flag to signal if elements we removed
+- `removed` — `true` for rules that remove elements, even if no elements matched
 
 #### Printed if elements are not removed
 
-- `matchedElements` — list of DOM nodes matched by the selector
+- `matchedElements` — list of DOM nodes matched by the selector; it is set only
+    for rules with their own `debug` property, and with global debugging it is
+    `undefined` for the other rules, even if they matched
 - `styleApplied` — parsed rule style declaration related to the selector
 
 #### Examples
@@ -923,8 +945,9 @@ console.
 
 **Enabling global debug:**
 
-When the value of the `debug` property is `global`, the console will display information about all extended CSS
-selectors that have matches on the current page, for all the rules from any of the enabled filters.
+When the value of the `debug` property is `global`, the console will display information about all selectors
+applied by ExtendedCss on the current page, including those with no matches, for all the rules from any of the enabled
+filters.
 
 ```css
 #$?#.banner { display: none; debug: global; }
@@ -935,7 +958,7 @@ selectors that have matches on the current page, for all the rules from any of t
 
 ```js
 const extendedCss = new ExtendedCss({
-  styleSheet, // required, rules as string
+  styleSheet, // required if `cssRules` is not set, rules as string
   debug,      // optional, boolean
 });
 ```
@@ -1050,7 +1073,7 @@ Install dependencies
 pnpm install
 ```
 
-Run local node testing
+Run local tests (unit and browser)
 
 ```bash
 pnpm test local
@@ -1126,7 +1149,7 @@ interface ExtCssConfiguration {
   styleSheet?: string;
 
   // css rules — array of separated css rules
-  cssRules?: string;
+  cssRules?: string[];
 
   // the callback that handles affected elements
   beforeStyleApplied?: BeforeStyleAppliedCallback;
@@ -1184,7 +1207,8 @@ interface IAffectedElement {
 
 The `init()` public method initializes ExtendedCss on a page.
 It should be executed on page **as soon as possible**,
-even before the ExtendedCss instance is constructed,
+even before the ExtendedCss instance is constructed
+(call `ExtendedCss.prototype.init()` in this case),
 otherwise the `:contains()` pseudo-class may work incorrectly.
 
 #### <a name="extended-css-apply-dispose"></a> Public methods `apply()` and `dispose()`
@@ -1230,13 +1254,13 @@ public static query(selector: string, noTiming = true): HTMLElement[]
  * Validates selector
  * @param selector — selector text
  */
-public static validate(selector: string): ValidationResult
+public static validate(selector: string): SelectorValidationResult
 ```
 
 where
 
 ```ts
-type ValidationResult = {
+type SelectorValidationResult = {
     // true for valid selector, false for invalid one
     ok: boolean,
     // specified for invalid selector
